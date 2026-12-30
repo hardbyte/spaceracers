@@ -972,6 +972,16 @@ kbd {
 .online-layout {
   grid-template-columns: minmax(305px, 0.84fr) minmax(340px, 1.28fr);
 }
+.peer-info {
+  justify-content: center;
+  line-height: 1.5;
+}
+.peer-info h2 {
+  line-height: 1;
+}
+.peer-info p {
+  max-width: 54ch;
+}
 .room-options {
   display: flex;
   flex-direction: column;

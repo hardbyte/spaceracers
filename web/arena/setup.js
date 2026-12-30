@@ -43,7 +43,18 @@ export function arenaStage(map, selectable = false) {
   return stage
 }
 
-export function arenaPicker({ root, show, header, controls, exit, onDispose, create, host, initial }) {
+export function arenaPicker({
+  root,
+  show,
+  header,
+  controls,
+  exit,
+  onDispose,
+  create,
+  host,
+  initial,
+  peerMode,
+}) {
   const $ = (s) => root.querySelector(s)
   let selected = initial || arenas[0],
     opponent = 'auto',
@@ -106,7 +117,7 @@ export function arenaPicker({ root, show, header, controls, exit, onDispose, cre
           <select id="field">${all.map((m, i) => `<option value="${i}">${i >= arenas.length ? 'Custom · ' : ''}${esc(m.name)}</option>`).join('')}</select></label>
           ${
             create
-              ? `<label class="option">List in public rooms<input id="listed" type="checkbox" ${listed ? 'checked' : ''}></label>
+              ? `${peerMode ? '<p class="tip">Invite friends by code. Keep this tab open to host the match. PeerJS connects pilots over WebRTC.</p>' : `<label class="option">List in public rooms<input id="listed" type="checkbox" ${listed ? 'checked' : ''}></label>`}
             <p>Up to six pilots. Players alternate teams as they join. Autopilots fill the remaining slots.</p>`
               : `<label class="field"><span class="eyebrow">Rival captain</span>
             <select id="captain"><option value="auto">Onboard AI</option>${captains.map((c) => `<option value="${c.id}">${esc(c.label)} · ${esc(c.name)}</option>`).join('')}</select></label>
@@ -138,9 +149,10 @@ export function arenaPicker({ root, show, header, controls, exit, onDispose, cre
       if (dir) change(index + (dir === 'left' ? -1 : 1))
     }
     if (create) {
-      $('#listed').onchange = (e) => {
-        listed = e.target.checked
-      }
+      if (!peerMode)
+        $('#listed').onchange = (e) => {
+          listed = e.target.checked
+        }
       $('#salvage-start').onclick = () => create(selected, listed)
     } else {
       $('#captain').value = opponent

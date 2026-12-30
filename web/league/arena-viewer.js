@@ -2,6 +2,7 @@ import { ArenaView } from '../arena/render.js'
 import { angleDelta, clamp } from '../graphics.js'
 import { shipArt } from '../ships.js'
 import { escapeHTML as esc, icon, time } from '../ui.js'
+import { radioLog } from './radio.js'
 
 function tween(a, b, t) {
   const mix = (x, y) => x + (y - x) * t
@@ -103,6 +104,7 @@ export function arenaPlayer(root, map, round, teams) {
       </div>
     </div>
     <div class="reason"><span class="eyebrow">Orders</span><span id="decision"></span></div>
+    ${round.briefings ? '<section aria-label="Captain instructions" class="radio"></section>' : ''}
     <section class="trace">
       <div class="trace-head"><span class="eyebrow">Banked points</span>
         <div>${teams.map((t) => `<b style="color:${t.color}">${esc(t.label)}</b>`).join('')}</div>
@@ -136,6 +138,23 @@ export function arenaPlayer(root, map, round, teams) {
     raf,
     prior = -1,
     closed = false
+  const radio =
+    round.briefings &&
+    radioLog(
+      $('.radio'),
+      round,
+      teams,
+      (at) => {
+        playing = false
+        seek(at)
+      },
+      (selected) => {
+        slot = selected
+        following = true
+        redraw()
+        $('.screen').scrollIntoView({ block: 'center', behavior: reduced ? 'instant' : 'smooth' })
+      },
+    )
   function buttons() {
     const label = playing ? 'Pause' : tick >= limit ? 'Replay' : 'Play'
     play.setAttribute('aria-label', label)
@@ -176,6 +195,7 @@ export function arenaPlayer(root, map, round, teams) {
     $('#position').textContent = time(tick)
     if (index !== prior) {
       prior = index
+      radio?.(tick)
       for (const side of [0, 1]) $('[data-bank="' + side + '"]').textContent = frame.scores[side]
       for (const row of cells) {
         const i = +row.dataset.slot

@@ -1,4 +1,5 @@
 import { ArenaSimulation, validateArena } from '../pkg/engine.js'
+import { checkCommands } from './command.js'
 
 export function validateFleet(orders, map) {
   if (!Array.isArray(orders) || orders.length !== 3) throw new Error('Each captain must give three orders.')
@@ -109,7 +110,9 @@ export function replayRound(map, record, swap) {
     for (const orders of record.decisions) round.step(orders, frames)
     if (!record.scores.every((score, i) => score === frames.at(-1).scores[i]))
       throw new Error('The score doesn’t match the replay.')
-    return { ...record, frames }
+    const replay = { ...record, frames }
+    checkCommands(round.map, replay)
+    return replay
   } finally {
     round.free()
   }

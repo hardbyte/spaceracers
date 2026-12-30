@@ -5,6 +5,13 @@ import { startRace } from './race.js'
 import { arenaPicker, arenaStage } from './arena/setup.js'
 import { playArena, fleet } from './arena/play.js'
 
+// The static distribution has no room API. A query parameter enables the
+// same peer transport for local rehearsals against the native development host.
+let peerMode =
+  document.documentElement.dataset.network === 'peer' ||
+  new URLSearchParams(location.search).get('network') === 'peer'
+const api = new URL(document.documentElement.dataset.server || './', location.href)
+
 export function multiplayer({
   root,
   show,
@@ -52,9 +59,26 @@ export function multiplayer({
             <input type="text" aria-label="Room code" placeholder="A4F7HQ" autocomplete="off" autocapitalize="characters" spellcheck="false" maxlength="6" minlength="6" required value="${esc(code || '')}">
             <button class="btn">Join ${icon('arrow')}</button>
           </form>
+          ${
+            document.documentElement.dataset.network === 'peer'
+              ? ''
+              : `<button class="btn" id="network-mode">
+            ${icon(peerMode ? 'globe' : 'people')}${peerMode ? 'Use game server' : 'Use browser hosting'}
+          </button>`
+          }
         </div>
-        <div class="panel"><div class="panel-head"><h2>Public rooms</h2><button class="icon-btn" aria-label="Refresh rooms" id="refresh">${icon('refresh')}</button></div>
-        <div id="rooms" aria-live="polite"></div></div>
+        ${
+          peerMode
+            ? `<div class="panel stack peer-info">
+          <div class="eyebrow">Browser multiplayer</div>
+          <h2>Invite your crew</h2>
+          <p>Create a room and share the six-character code or invite link. Your browser hosts the match, so keep this tab open until the finish.</p>
+          <p>Invite up to seven friends for a race, or five for Salvage. Anyone with the code can join before you start.</p>
+          <p class="muted">PeerJS helps players connect over WebRTC. Your network address may be visible to other pilots. Some networks block direct connections.</p>
+        </div>`
+            : `<div class="panel"><div class="panel-head"><h2>Public rooms</h2><button class="icon-btn" aria-label="Refresh rooms" id="refresh">${icon('refresh')}</button></div>
+        <div id="rooms" aria-live="polite"></div></div>`
+        }
       </div>
     </section>`,
       home,
@@ -65,7 +89,10 @@ export function multiplayer({
       const n = ++request
       list.textContent = 'Checking for open rooms…'
       try {
-        const res = await fetch('rooms', { cache: 'no-store', signal: AbortSignal.timeout(6000) })
+        const res = await fetch(new URL('rooms', api), {
+          cache: 'no-store',
+          signal: AbortSignal.timeout(6000),
+        })
         if (!res.ok) throw new Error()
         const rooms = await res.json()
         if (!list.isConnected || n !== request) return
@@ -83,6 +110,17 @@ export function multiplayer({
       }
     }
     const name = $('#callsign')
+    if ($('#network-mode'))
+      $('#network-mode').onclick = () => {
+        const value = name.value
+        peerMode = !peerMode
+        const url = new URL(location.href)
+        if (peerMode) url.searchParams.set('network', 'peer')
+        else url.searchParams.delete('network')
+        history.replaceState(null, '', url)
+        browser()
+        $('#callsign').value = value
+      }
     function identity() {
       if (!name.value.trim()) {
         name.focus()
@@ -97,6 +135,7 @@ export function multiplayer({
       if (identity())
         setup({
           exit: browser,
+          peerMode,
           create: (track, isPublic, count) =>
             connect({ type: 'create', track, public: isPublic, bots: count }),
         })
@@ -107,16 +146,19 @@ export function multiplayer({
     function join(value) {
       if (identity()) connect({ type: 'join', code: value.toUpperCase() })
     }
-    list.onclick = (e) => {
-      const item = e.target.closest('[data-code]')
-      if (item) join(item.dataset.code)
-    }
+    if (list)
+      list.onclick = (e) => {
+        const item = e.target.closest('[data-code]')
+        if (item) join(item.dataset.code)
+      }
     $('#join').onsubmit = (e) => {
       e.preventDefault()
       join(e.target.querySelector('input').value.trim())
     }
-    $('#refresh').onclick = refresh
-    refresh()
+    if (list) {
+      $('#refresh').onclick = refresh
+      refresh()
+    }
     if (code) {
       code = null
       name.focus()
@@ -132,29 +174,41 @@ export function multiplayer({
       exit: browser,
       onDispose,
       initial,
+      peerMode,
       create: (arena, isPublic) => connect({ type: 'createArena', arena, public: isPublic }),
     })
   }
-  function connect(command) {
+  async function connect(command) {
     show('online', `<section class="page">${header('Connecting…', false)}</section>`, leave)
-    const url = new URL('ws', location.href)
-    url.protocol = location.protocol === 'https:' ? 'wss:' : 'ws:'
+    const url = new URL('ws', api)
+    url.protocol = url.protocol === 'https:' ? 'wss:' : 'ws:'
     const fail = (message) => {
       leave()
       toast(message)
     }
+    const waiting = $('.page')
     try {
-      socket = new WebSocket(url)
+      if (peerMode) {
+        const { openPeerSocket } = await import('./peer.js')
+        if (!waiting.isConnected) return
+        socket = openPeerSocket(command)
+      } else socket = new WebSocket(url)
     } catch {
-      return fail('Multiplayer needs an active Space Racers server.')
+      if (!waiting.isConnected) return
+      return fail(
+        peerMode
+          ? 'Could not start browser multiplayer. Check your connection.'
+          : 'Multiplayer needs an active Space Racers server.',
+      )
     }
-    timer = setTimeout(() => fail('Connection timed out. Try again.'), 8000)
+    timer = setTimeout(() => fail('Connection timed out. Try again.'), peerMode ? 20000 : 8000)
     socket.onopen = () => {
       send({ ...command, player: player() })
       heartbeat = setInterval(() => send({ type: 'ping', time: performance.now() }), 2500)
     }
-    socket.onclose = () => {
+    socket.onclose = (event) => {
       if (room) code = room.code
+      if (peerMode) return fail(event?.reason || 'The host disconnected or closed the room.')
       fail(
         room && room.phase !== 'lobby'
           ? 'Connection lost. You can rejoin if the host reopens the lobby.'
@@ -202,7 +256,7 @@ export function multiplayer({
         <div class="stage"></div>
         <div class="panel stack">
           <div class="row spread">
-            <div><div class="eyebrow">${room.public ? 'Public' : 'Private'} room</div><strong class="room-code">${esc(room.code)}</strong></div>
+            <div><div class="eyebrow">${peerMode ? 'Browser' : room.public ? 'Public' : 'Private'} room</div><strong class="room-code">${esc(room.code)}</strong></div>
             <button id="invite" class="btn">${icon('copy')} Copy link</button>
           </div>
           <div class="eyebrow">Pilots · ${room.players.length} / ${capacity}</div>
@@ -223,6 +277,8 @@ export function multiplayer({
     $('.stage').replaceWith(room.arena ? arenaStage(room.arena) : courseStage(room.track))
     $('#invite').onclick = async () => {
       const url = new URL(location.href)
+      url.hash = ''
+      if (peerMode) url.searchParams.set('network', 'peer')
       url.searchParams.set('room', room.code)
       try {
         await navigator.clipboard.writeText(url.toString())

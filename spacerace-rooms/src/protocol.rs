@@ -1,4 +1,3 @@
-use axum::extract::ws::Utf8Bytes;
 use serde::{Deserialize, Serialize};
 use spacerace_core::{ArenaMap, ArenaState, Ship, Track};
 
@@ -102,7 +101,7 @@ pub(crate) struct LobbyPlayer<'a> {
 
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
-pub(crate) struct RoomListing {
+pub struct RoomListing {
     pub code: String,
     pub track_name: String,
     pub players: usize,
@@ -155,9 +154,9 @@ pub(crate) enum Event<'a> {
 }
 
 impl Event<'_> {
-    pub fn encode(&self) -> Utf8Bytes {
+    pub fn encode<T: From<String>>(&self) -> T {
         serde_json::to_string(self)
-            .expect("server events are serializable")
+            .expect("room events are serializable")
             .into()
     }
 }

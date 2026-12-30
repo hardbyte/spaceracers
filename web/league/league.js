@@ -93,6 +93,9 @@ function format() {
     <p>Each gold core is worth one to five points. Ships carry one at a time and score by reaching their own station. A signal recharges 14 seconds after collection. Gates and asteroids follow the same motion in both rounds of a pairing. Teams swap stations in round two.</p>
     <p>The trophy goes to the most points banked across every opponent and arena. Wins, draws and losses describe individual rounds. Choose any ship to see its orders, or jump to a delivery using the score chart. <a href="../arena/results.json" download>Download scores and all orders</a>.</p>
     <div class="row wrap-btn">${teams.map((t) => `<a class="btn" href="#captain/${t.id}">${esc(t.label)}</a>`).join('')}</div>
+    <h2>Command exhibition</h2>
+    <p>In this <a href="#command/0">separate two-round match</a>, Sol and Terra received an updated <a href="../arena/briefing.txt">briefing</a> at 0, 30 and 60 seconds. Both models chose three signals per ship and recorded a public radio call. The clock stopped until both replies arrived, so response time had no effect on the outcome.</p>
+    <p>Each ship cycles through its queue, collecting a core and returning home before heading to the next signal. New orders replace the queue. The models played both sides of Drift Harbour at low reasoning effort. Their exhibition score stays separate from the Cup. <a href="../arena/command.json" download>Download the recording</a>.</p>
     <h2>Circuit Series</h2>
     <p>The <a href="challenge.txt">circuit prompt</a> asks for a rule set for each ship.</p>
     <p>Each ship has a preferred pace, lane and boost setting, plus up to ten rules. Every quarter of a simulated second, both teams get the same snapshot. Rules read the course ahead, energy, position and nearby rivals. Matching rules apply in order, replacing individual settings.</p>
@@ -297,8 +300,16 @@ function route() {
   const section =
     page === 'format' ? 'format' : labPage ? (circuit ? 'lab' : 'arena-lab') : circuit ? 'season' : 'cup'
   document.getElementById('lab-link').href = circuit ? '#lab' : '#arena-lab'
-  document.getElementById('prompt-link').href = circuit ? 'challenge.txt' : '../arena/challenge.txt'
-  document.getElementById('scores-link').href = circuit ? 'results.json' : '../arena/results.json'
+  document.getElementById('prompt-link').href = circuit
+    ? 'challenge.txt'
+    : page === 'command'
+      ? '../arena/briefing.txt'
+      : '../arena/challenge.txt'
+  document.getElementById('scores-link').href = circuit
+    ? 'results.json'
+    : page === 'command'
+      ? '../arena/command.json'
+      : '../arena/results.json'
   document.querySelectorAll('.bar nav a').forEach((link) => {
     link.classList.toggle('here', link.hash === '#' + section)
   })
@@ -322,13 +333,14 @@ function failure(error) {
 }
 
 try {
-  const [, results, entrants, arenaResults] = await Promise.all([
+  const [, results, entrants, arenaResults, exhibition] = await Promise.all([
     init(),
     get('results.json'),
     Promise.all(
       roster.map(async (t) => ({ ...t, policy: validatePolicy(await get('teams/' + t.id + '.json')) })),
     ),
     get('../arena/results.json'),
+    get('../arena/command.json'),
   ])
   if (
     results.version !== 2 ||
@@ -338,7 +350,7 @@ try {
     throw new Error('The circuits or strategies differ from the recorded season. Check the season files.')
   matches = results.matches
   teams = entrants
-  showCup = cup(root, arenaResults)
+  showCup = cup(root, arenaResults, exhibition)
   window.addEventListener('hashchange', route)
   route()
 } catch (error) {

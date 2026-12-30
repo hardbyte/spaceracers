@@ -4,7 +4,7 @@
 
 A duel runs two three-ship teams through a one-lap circuit twice. The teams alternate grid slots and swap sides for the second heat. The runner sums the points from both heats. Finishers earn 10, 6, 4, 3, 2, or 1 points by place. Ships still racing at 180 simulated seconds earn zero.
 
-Build the WebAssembly engine, then run the duel with Node.js 22 or newer.
+Build the WebAssembly engine, then run the duel with Node.js 24 or newer.
 
 ```sh
 npm run build
@@ -70,3 +70,32 @@ Write one JSON line to stdout with exactly three orders in that ship order. `tar
 The runner applies both sets of orders together for a simulated second. It stops the duel and its child processes if an executable exits early, misses the deadline, or returns invalid orders. Response lines are limited to 4096 bytes. [Example Salvage pilot](../examples/salvage-coach.mjs)
 
 Use `--output` to save an importable replay containing the full map, both station assignments, all accepted orders and the final scores. The recorded `scores` and paired `decisions` use station order. In each round, `(team + swap) % 2` identifies the corresponding entrant in argument order. The summary printed to stdout reports combined scores in argument order.
+
+## Command matches
+
+In a command match the language models receive the current game state during play. Each reply gives a three-stop route per ship, a boost permission for each route, and a short public radio call. The [briefing](../web/arena/briefing.txt) specifies flight rules, units and sensor rows. The match uses stock maps and does not include player data or local files in the prompt.
+
+Run a preview with no model calls.
+
+```sh
+node scripts/command.mjs --map 1 codex:gpt-6.3-astra claude:opus
+```
+
+To play, install and sign in to the corresponding Codex or Claude Code CLI. Models and aliases must be available on that account. The runner invokes the local CLI in a fresh temporary working directory per decision. Both sides use low effort. Codex uses read-only sandboxing with web search and memory disabled. Claude runs with tools disabled. The child environment omits API key variables. The operator is responsible for the CLIs' active billing settings.
+
+**The following command uses subscription capacity or credits.** Set both an output path and a limit on CLI invocations. A call budget is not a dollar limit. Start with an unused recording filename.
+
+```sh
+node scripts/command.mjs --map 1 --interval 30 --max-calls 12 \
+  --output output/match.json codex:gpt-6.2-sol codex:gpt-6.1-terra
+```
+
+The required call count is four times the number of planning windows per round. On Drift Harbour, two models play two rounds with three windows each. The simulation waits for both plans at the same tick and uses a fresh context for each model. Each captain sees the same public field from its own side. Signals in model responses start at **1** to match the spectator chart. The simulator converts routes to zero-based targets once per second. Ships return home automatically when loaded. A pickup advances that ship's queue. The queue wraps until a new briefing replaces it. Starting the window with cargo does not consume the first new route entry.
+
+The runner stops on invalid output or a timeout without retrying model calls. Validated replies are saved in a sibling directory ending in `.turns`. Add `--resume` to the same invocation with a fresh explicit call budget to reuse valid replies. It verifies the map, participants, prompt and individual observations before reuse. Existing completed recordings are never overwritten.
+
+Open the JSON file in the [Salvage lab](https://hardbyte.github.io/spaceracers/league/#arena-lab). The viewer verifies every target and boost choice against the recorded route queues, replays every delivery and checks final scores. Radio calls are displayed as text. A local recording does not establish the identity of its authors. The checked-in [Sol vs Terra match](../web/arena/command.json) was run separately from the Cup and has no effect on it. Tests replay the twelve stored responses without CLI logins.
+
+### Circuit season recording
+
+The version 2 [season file](../web/league/results.json) stores the policies, original circuits and paired heats. Each heat sets the lap count to one. Each decision contains six `[pace, lane, boost]` tuples in team order, then ship index order. The boost flag is 0 or 1. The first decision applies at tick 0, subsequent decisions at 15-tick intervals. There is no new order after the final tick. Run `npm run season:check` to compare every order and finish against a new simulation.

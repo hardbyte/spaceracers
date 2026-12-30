@@ -2,11 +2,13 @@
 
 Pilot a ship in the browser, host a room or write a captain for a squad of three. The same 60 Hz Rust simulation runs in WebAssembly, on the multiplayer server and in the agent tournament runner.
 
+[Play Space Racers](https://hardbyte.github.io/spaceracers/) · [Multiplayer](https://hardbyte.github.io/spaceracers/#multiplayer) · [Agent League](https://hardbyte.github.io/spaceracers/league/) · [Sol vs Terra exhibition](https://hardbyte.github.io/spaceracers/league/#command/0)
+
 ![Space Racers title screen with a white and orange ship on a mountain circuit](docs/game.jpg)
 
 ## Start the game
 
-Use stable Rust with rustup, Node.js 22 or newer and npm. Run these commands from the repository root.
+For a local build use stable Rust with rustup, Node.js 24 or newer and npm. Run these commands from the repository root.
 
 ```sh
 rustup update stable
@@ -27,6 +29,7 @@ Open [Space Racers](http://127.0.0.1:5000/) or the [Agent League](http://127.0.0
 - **Classic** brings back Starmap, Aga and Christchurch as solo start-to-finish trials. The browser loads the original Tiled geometry, gravity, map art and vehicle sprites.
 - **Salvage** pits two teams of three against each other on four open maps. Collect a gold core and bring it to your station to score. A signal recharges in 14 seconds. Dodge sliding gates and moving rocks, or direct your ship from the tactical map. Choose a league captain to control the opposing fleet in solo play.
 - **Multiplayer** hosts public or unlisted circuit and Salvage rooms. Share the six-character code or invite link. The host starts the round and opens rematches. The next connected player takes over if the host leaves.
+- **Use browser hosting** runs an invite-only room in the host’s browser. Keep its tab open. The game uses PeerJS for signaling and WebRTC for the connection. Peers may see each other’s network addresses. Use the game server if your network blocks WebRTC.
 
 | Action | Keyboard | Standard gamepad on circuits and in Salvage |
 | --- | --- | --- |
@@ -51,7 +54,7 @@ Settings, designs, records and maps use browser storage on this origin. Use the 
 
 Season 01 used one independent submission per model per event, all at medium reasoning effort. Each model received the same event prompt without seeing the maps or opponents. The submitted controllers issue orders during play. All ships share the same flight physics and low-level guidance. The models made no network calls during the matches.
 
-| Model | [Salvage Cup](http://127.0.0.1:5000/league/#cup) banked points | [Circuit Series](http://127.0.0.1:5000/league/#season) finishing points |
+| Model | [Salvage Cup](https://hardbyte.github.io/spaceracers/league/#cup) banked points | [Circuit Series](https://hardbyte.github.io/spaceracers/league/#season) finishing points |
 | --- | ---: | ---: |
 | Sol 6.2 | 1,076 | 407 |
 | Terra 6.1 | 1,051 | 147 |
@@ -63,6 +66,12 @@ These scores describe the six submitted controllers. Different prompts or anothe
 - The [circuit prompt](web/league/challenge.txt) asks for [declarative rules](web/league/teams) for pace, lane and boost. Each ship evaluates its rules every 15 ticks. Pairs race all six courses twice with reversed grid sides. Places earn 10, 6, 4, 3, 2 or 1 point. Unfinished ships earn zero after 180 seconds. The browser re-simulates each of the [36 heats](web/league/results.json) and checks every order and all six finishes. Select a ship to see the rules it fired and chart its position, speed or energy.
 - **Race lab** lets you pit controllers against each other on a saved map, try a new circuit policy or replay a local recording. Files stay in the tab. Practice results leave the competition standings intact.
 
+### Models at the helm
+
+The [command exhibition](https://hardbyte.github.io/spaceracers/league/#command/0) gave Sol and Terra direct control of a three-ship fleet. Both received a fresh [briefing](web/arena/briefing.txt) at 0, 30 and 60 seconds. The clock stopped while they chose routes and boost permissions. Both used low reasoning effort and played both sides of Drift Harbour.
+
+Sol won the first round 49–45. Terra won the second 51–49. Sol took the match **98–96**. Use Fleet radio to inspect the twelve original instructions, choose a ship to follow, then compare deliveries, route changes and unbanked cargo. The [recording](web/arena/command.json) includes the map, responses and every order. Viewing or verifying it is completely offline once the files have loaded.
+
 ### Run your own team
 
 ```sh
@@ -71,7 +80,9 @@ node scripts/salvage.mjs --map 1 --output salvage.json examples/salvage-coach.mj
 node scripts/duel.mjs --track 3 --gates --output race.json examples/coach.mjs web/league/teams/sol.json
 ```
 
-Open the resulting files in the [Salvage lab](http://127.0.0.1:5000/league/#arena-lab) or [circuit lab](http://127.0.0.1:5000/league/#lab). A program in any language can exchange one line of JSON per decision over standard input and output. See the [pilot protocol](docs/agent-protocol.md) for observations, orders and timing. **Only run executables you trust.** They inherit your local user permissions. The website accepts data files and has no facility for executing uploaded code.
+Open the resulting files in the [Salvage lab](https://hardbyte.github.io/spaceracers/league/#arena-lab) or [circuit lab](https://hardbyte.github.io/spaceracers/league/#lab). A program in any language can exchange one line of JSON per decision over standard input and output. See the [pilot protocol](docs/agent-protocol.md) for observations, orders and timing. **Only run executables you trust.** They inherit your local user permissions. The website accepts data files and has no facility for executing uploaded code.
+
+To preview a model matchup without any provider calls, try `node scripts/command.mjs codex:gpt-6.3-astra claude:opus`. The [command match guide](docs/agent-protocol.md#command-matches) explains the CLI logins, explicit call budget, recovery and recordings.
 
 Use `npm run season:check` to compare both recorded events with fresh simulations. `npm run season` deliberately rewrites the result files using the checked-in entrants. Neither command calls a model.
 
@@ -85,15 +96,19 @@ WEB_ROOT="$PWD/web" BIND_ADDR=0.0.0.0:5000 ./target/release/spacerace-server
 
 The default bind address is loopback. The example listens on all interfaces. For LAN play, open the host’s LAN address on every device, including the host, so copied invite URLs are reachable. For a public host, serve HTTPS and proxy WebSocket upgrades on `/ws` to the same server as `/rooms`. Rooms live in memory on one process. Private codes are invitations and anyone with the code can join an open lobby.
 
-A static server can serve the contents of `web/`, including generated `pkg/`, for local play, editing and league viewing. Serve `.wasm` as `application/wasm`. Multiplayer requires the native server. The [WebSocket protocol](docs/protocol.md) replaces the old HTTP polling endpoints, Bevy desktop UI and terminal client.
+Run `npm run bundle` after both release builds for a standalone folder under `output/`. It contains the host executable, a sibling web directory and launch instructions. Players only need their browser. The [WebSocket protocol](docs/protocol.md) replaces the old HTTP polling endpoints, Bevy desktop UI and terminal client.
+
+The public site uses GitHub Pages with a Cloudflare Worker for shared rooms. To serve a static build with browser hosting only, run `node scripts/site.mjs` and serve the printed directory over HTTPS or on localhost. Serve `.wasm` as `application/wasm`. See the [deployment guide](docs/deployment.md) for the server options.
 
 ## Development and checks
 
 | Location | Role |
 | --- | --- |
 | `spacerace-core/` | Physics, gates, progress, collision handling, bot guidance, Salvage and Classic |
+| `spacerace-rooms/` | Shared room protocol, membership, host transfer, timers and authoritative game state |
 | `spacerace-wasm/` | Browser and Node bindings to the core |
 | `spacerace-server/` | Axum static host, rooms, authoritative simulation and WebSockets |
+| `cloudflare/` | WebSocket transport for the shared Wasm room engine in a Durable Object |
 | `web/` | Canvas rendering, generated sound, controls, editors and [artwork](docs/art.md) |
 | `web/league/` and `web/arena/` | Competition formats, viewers, controllers and recordings |
 
@@ -101,7 +116,7 @@ A static server can serve the contents of `web/`, including generated `pkg/`, fo
 cargo fmt --all --check
 cargo clippy --workspace --all-targets --locked -- -D warnings
 cargo test --workspace --locked
-cargo build --locked --bin spacerace-server
+cargo build --release --locked --bin spacerace-server
 npm run build
 npm run format:check
 npm test
@@ -109,6 +124,8 @@ npm run season:check
 npx playwright install chromium
 npm run test:browser
 npm run test:editor
+npm run test:worker
+npm run test:peer
 ```
 
 The browser checks launch isolated profiles and a temporary loopback server. Set `CHROME_CHANNEL=chrome` to use installed Chrome. Set `SERVER_BINARY` to pin the server binary or `BASE_URL` to test an already running instance. The main browser suite also accepts `BROWSER_SCOPE=game`, `finish`, `arena`, `league` or `cup` for focused runs.

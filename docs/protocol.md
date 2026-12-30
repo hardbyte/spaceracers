@@ -1,6 +1,6 @@
 # SpaceRacers multiplayer protocol
 
-The server serves the browser client and multiplayer API from the same origin. It listens on `127.0.0.1:5000` by default. `BIND_ADDR` controls the listening address, and `WEB_ROOT` overrides the default web directory.
+The native server serves the game and multiplayer API from the same origin. It listens on `127.0.0.1:5000` by default. `BIND_ADDR` controls the listening address, and `WEB_ROOT` overrides the default web directory. The [published game](deployment.md) points at a separate Cloudflare host running the same Rust room engine. The invite-only browser mode uses the same commands and events over WebRTC. It has no public directory and closes the room when the hosting tab leaves.
 
 ## Room discovery
 

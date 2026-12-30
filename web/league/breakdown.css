@@ -1,0 +1,129 @@
+.salvage-breakdown {
+  grid-column: 1 / -1;
+  min-width: 0;
+  margin: 22px 0;
+  border: 1px solid #344766;
+  border-radius: 8px;
+  background: linear-gradient(125deg, #10213d, #0a172d);
+  overflow: hidden;
+}
+.broadcast .salvage-breakdown {
+  margin: 0;
+  border: 0;
+  border-top: 1px solid var(--line);
+  border-radius: 0;
+}
+.salvage-breakdown > header {
+  padding: 24px 28px 20px;
+}
+.salvage-breakdown h2 {
+  margin: 0;
+  font: italic 800 27px/1.1 var(--heading, 'Barlow Condensed', sans-serif);
+  text-transform: uppercase;
+}
+.salvage-breakdown p {
+  max-width: 75ch;
+  margin: 10px 0 0;
+  color: #adbfdb;
+  font-size: 15px;
+  line-height: 1.55;
+}
+.salvage-breakdown table {
+  width: 100%;
+  table-layout: fixed;
+  border-collapse: collapse;
+}
+.salvage-breakdown th,
+.salvage-breakdown td {
+  padding: 15px 28px;
+  border-top: 1px solid #ffffff16;
+  vertical-align: middle;
+}
+.salvage-breakdown th:first-child {
+  width: 42%;
+  text-align: left;
+}
+.salvage-breakdown thead th {
+  background: #08162a;
+  color: #93aacd;
+  font-size: 14px;
+  font-weight: 700;
+  text-align: center;
+}
+.salvage-breakdown .sb-team {
+  color: var(--crew);
+  font: italic 800 22px/1.15 var(--heading, 'Barlow Condensed', sans-serif);
+  text-transform: uppercase;
+  overflow-wrap: anywhere;
+}
+.salvage-breakdown tbody th {
+  font-size: 16px;
+  font-weight: 700;
+  color: #e5edf9;
+}
+.salvage-breakdown th > span,
+.salvage-breakdown td > span {
+  display: block;
+  margin-top: 5px;
+  color: #99afd0;
+  font:
+    500 14px/1.4 Barlow,
+    sans-serif;
+}
+.salvage-breakdown td {
+  text-align: center;
+  background: #ffffff01;
+}
+.salvage-breakdown td + td {
+  border-left: 1px solid #ffffff0c;
+}
+.salvage-breakdown td > strong {
+  color: var(--crew);
+  font: italic 800 30px/1 var(--heading, 'Barlow Condensed', sans-serif);
+  font-variant-numeric: tabular-nums;
+}
+.salvage-breakdown strong small {
+  font:
+    700 15px Barlow,
+    sans-serif;
+  color: #b1c3dd;
+}
+.salvage-breakdown .sb-note {
+  max-width: none;
+  margin: 0;
+  padding: 18px 28px 22px;
+  border-top: 1px solid #ffffff16;
+  font-size: 14px;
+}
+@media (max-width: 600px) {
+  .salvage-breakdown > header {
+    padding: 21px 17px 18px;
+  }
+  .salvage-breakdown h2 {
+    font-size: 25px;
+  }
+  .salvage-breakdown th,
+  .salvage-breakdown td {
+    padding: 14px 10px;
+  }
+  .salvage-breakdown th:first-child {
+    width: 40%;
+    padding-left: 17px;
+  }
+  .salvage-breakdown tbody th {
+    font-size: 15px;
+  }
+  .salvage-breakdown .sb-team {
+    font-size: 20px;
+  }
+  .salvage-breakdown th > span,
+  .salvage-breakdown td > span {
+    font-size: 13px;
+  }
+  .salvage-breakdown td > strong {
+    font-size: 27px;
+  }
+  .salvage-breakdown .sb-note {
+    padding: 17px;
+  }
+}

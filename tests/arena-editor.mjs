@@ -354,13 +354,55 @@ try {
   await action('export').click()
   assert.match((await exported).suggestedFilename(), /\.json$/)
   const saved = await page.evaluate(() => window.saved[0])
-  await page.locator('[data-ae-import]').setInputFiles({
-    name: 'arena.json',
-    mimeType: 'application/json',
-    buffer: Buffer.from(JSON.stringify(saved)),
+  const imported = { ...saved, name: 'QA Imported Salvage' }
+  // The current draft is already valid. Its existing "Ready" status does not
+  // mean the asynchronous File.text() import has applied. Hold the read behind
+  // an explicit gate so this regression also covers slower CI file delivery.
+  await page.evaluate(() => {
+    const original = File.prototype.text
+    window.restoreImportRead = () => {
+      File.prototype.text = original
+    }
+    File.prototype.text = async function () {
+      const text = await original.call(this)
+      if (this.name !== 'arena.json') return text
+      return new Promise((accept) => {
+        window.releaseImportRead = () => accept(text)
+      })
+    }
   })
+  try {
+    await page.locator('[data-ae-import]').setInputFiles({
+      name: 'arena.json',
+      mimeType: 'application/json',
+      buffer: Buffer.from(JSON.stringify(imported)),
+    })
+    await page.waitForFunction(() => typeof window.releaseImportRead === 'function')
+    assert.equal(
+      await field('name').inputValue(),
+      saved.name,
+      'The old draft remains until file reading completes',
+    )
+    assert.doesNotMatch(await page.locator('[data-ae-dirty]').innerText(), /unsaved/i)
+  } finally {
+    await page.evaluate(() => {
+      window.releaseImportRead?.()
+      window.restoreImportRead()
+      delete window.releaseImportRead
+      delete window.restoreImportRead
+    })
+  }
+  await page.waitForFunction(
+    (name) => document.querySelector('[data-ae-field="name"]').value === name,
+    imported.name,
+  )
   await ready()
   assert.match(await page.locator('[data-ae-dirty]').innerText(), /unsaved/i)
+  assert.equal(
+    await page.locator('[data-ae-library]').inputValue(),
+    'draft',
+    'The imported arena is a new unsaved draft',
+  )
   await page.locator('.ae-presets summary').click()
   await page.locator('[data-ae-preset="0"]').click()
   await action('confirm').click()

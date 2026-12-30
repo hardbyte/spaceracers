@@ -5,6 +5,9 @@
   "type": "module",
   "scripts": {
     "build": "wasm-pack build spacerace-wasm --release --target web --out-dir ../web/pkg --out-name engine --no-pack -- --locked",
+    "postbuild": "node scripts/browser-deps.mjs",
+    "bundle": "node scripts/bundle.mjs",
+    "command": "node scripts/command.mjs",
     "start": "npm run build && cargo run --locked --bin spacerace-server",
     "test": "node --test tests/*.test.js",
     "season": "node scripts/season.mjs && node scripts/cup.mjs",
@@ -13,11 +16,18 @@
     "salvage": "node scripts/salvage.mjs",
     "test:browser": "node tests/browser.mjs",
     "test:editor": "node tests/arena-editor.mjs",
-    "format:check": "prettier --check \"web/**/*.{css,html,js}\" \"scripts/**/*.mjs\" \"tests/**/*.{js,mjs}\" \"examples/**/*.mjs\"",
-    "format": "prettier --write \"web/**/*.{css,html,js}\" \"scripts/**/*.mjs\" \"tests/**/*.{js,mjs}\" \"examples/**/*.mjs\""
+    "test:worker": "node tests/worker.mjs",
+    "test:peer": "node tests/peer.mjs",
+    "format:check": "prettier --check \"web/**/*.{css,html,js}\" \"scripts/**/*.mjs\" \"tests/**/*.{js,mjs}\" \"examples/**/*.mjs\" \"cloudflare/**/*.js\"",
+    "format": "prettier --write \"web/**/*.{css,html,js}\" \"scripts/**/*.mjs\" \"tests/**/*.{js,mjs}\" \"examples/**/*.mjs\" \"cloudflare/**/*.js\""
+  },
+  "overrides": {
+    "miniflare": { "ws": "8.23.4" }
   },
   "devDependencies": {
+    "peerjs": "1.5.5",
     "playwright": "1.66.1",
-    "prettier": "3.10.3"
+    "prettier": "3.10.3",
+    "wrangler": "4.177.0"
   }
 }

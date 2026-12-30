@@ -18,6 +18,8 @@ jobs:
     name: Rust, WebAssembly and multiplayer
     runs-on: ubuntu-latest
     timeout-minutes: 25
+    env:
+      WRANGLER_SEND_METRICS: 'false'
     steps:
       - uses: actions/checkout@v7
       - uses: actions/setup-node@v7
@@ -33,7 +35,7 @@ jobs:
       - run: cargo fmt --all --check
       - run: cargo clippy --workspace --all-targets --locked -- -D warnings
       - run: cargo test --workspace --locked
-      - run: cargo build --locked --bin spacerace-server
+      - run: cargo build --locked --release --bin spacerace-server
       - name: Install wasm-pack
         run: cargo install wasm-pack --locked --version 0.15.2
       - run: npm run build
@@ -43,3 +45,45 @@ jobs:
       - run: npx playwright install --with-deps chromium
       - run: npm run test:browser
       - run: npm run test:editor
+      - run: npm run test:worker
+      - run: npm run test:peer
+      - name: Package the Linux game server with the browser client
+        run: |
+          npm run bundle
+          tar -C output -czf output/spaceracers-linux-x64.tar.gz spaceracers-linux-x64
+      - uses: actions/upload-artifact@v7
+        with:
+          name: spaceracers-linux-x64
+          path: output/spaceracers-linux-x64.tar.gz
+          if-no-files-found: error
+      - name: Prepare the Pages site
+        if: github.event_name == 'push'
+        id: site
+        env:
+          ROOM_SERVER: https://spaceracers.hardbyte.workers.dev
+        run: echo "path=$(node scripts/site.mjs)" >> "$GITHUB_OUTPUT"
+      - uses: actions/upload-pages-artifact@v5
+        if: github.event_name == 'push'
+        with:
+          path: ${{ steps.site.outputs.path }}
+
+  publish:
+    name: Publish Space Racers
+    if: github.event_name == 'push'
+    needs: game
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    concurrency:
+      group: spaceracers-pages
+      cancel-in-progress: false
+    steps:
+      - name: Deploy the tested site
+        id: deployment
+        uses: actions/deploy-pages@v5

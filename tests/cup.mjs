@@ -159,6 +159,104 @@ async function circuitTrace(page) {
   console.log('✓ Circuit metric chart switches position/speed/energy and pointer seeking updates the replay.')
 }
 
+async function commandExhibition(page, leagueURL, { narrow = false } = {}) {
+  const response = await page.request.get(new URL('../arena/command.json', leagueURL).href)
+  assert.ok(response.ok(), 'The official model-directed recording is available')
+  const official = await response.json()
+  assert.equal(official.mode, 'salvage')
+  assert.equal(official.version, 1)
+  assert.deepEqual(official.teams, ['codex:gpt-6.2-sol', 'codex:gpt-6.1-terra'])
+  assert.deepEqual(
+    official.rounds.map((round) => round.swap),
+    [0, 1],
+  )
+  const total = [0, 1].map((team) =>
+    official.rounds.reduce((sum, round) => sum + round.scores[team ^ round.swap], 0),
+  )
+  assert.deepEqual(total, [98, 96], 'The official exhibition is Sol 98–96 Terra')
+
+  for (const round of official.rounds) {
+    await page.goto(new URL(`#command/${round.swap}`, leagueURL).href, { waitUntil: 'networkidle' })
+    await ready(page)
+    assert.deepEqual(numbers(await page.locator('.series-score strong').textContent()), total)
+    assert.deepEqual(await page.locator('.series .side h1').allTextContents(), ['Sol 6.2', 'Terra 6.1'])
+    assert.match(await page.locator('.series-score .eyebrow').textContent(), /exhibition/i)
+    await page.getByRole('heading', { name: 'How they played', exact: true }).waitFor()
+    const recordingLink = page.getByRole('link', { name: 'Recording', exact: true })
+    assert.equal(new URL(await recordingLink.getAttribute('href'), page.url()).href, response.url())
+    const breakdown = page.locator('.salvage-breakdown')
+    await breakdown.waitFor()
+    assert.deepEqual(await breakdown.locator('.sb-team').allTextContents(), ['Sol 6.2', 'Terra 6.1'])
+    assert.deepEqual(
+      await breakdown.locator('tbody tr').first().locator('td>span').allTextContents(),
+      roundScores(round).map((score) => `${score} points banked`),
+    )
+
+    for (const seconds of [0, 30, 60]) {
+      const briefing = round.briefings.find((item) => item.tick === seconds * 60)
+      assert.ok(briefing, `The official recording contains the ${seconds}s briefing`)
+      const jump = button(page, `Briefing at ${seconds} seconds`)
+      await jump.click()
+      assert.equal(await jump.getAttribute('aria-pressed'), 'true')
+      assert.equal(
+        await page.getByRole('slider', { name: 'Replay position', exact: true }).inputValue(),
+        String(briefing.tick),
+      )
+      assert.equal(
+        await page.getByRole('slider', { name: 'Seek on score chart', exact: true }).inputValue(),
+        String(briefing.tick),
+      )
+      const cards = page.locator('.radio .dispatches article')
+      assert.equal(await cards.count(), 2)
+      for (const team of [0, 1]) {
+        const plan = briefing.plans[team ^ round.swap],
+          card = cards.nth(team)
+        assert.equal(
+          (await card.locator('blockquote').textContent()).trim(),
+          plan.radio,
+          'Quoted instructions stay with their model after the station swap',
+        )
+        for (const [ship, order] of plan.ships.entries()) {
+          const route = card.locator('button').nth(ship)
+          assert.equal(await route.getAttribute('data-ship'), String(ship * 2 + (team ^ round.swap)))
+          assert.equal(
+            (await route.locator('b').textContent()).trim(),
+            order.route.map((signal) => `S${signal}`).join(' → '),
+            'Displayed routes match the recorded fleet plan',
+          )
+          assert.equal(
+            (await route.locator('small').textContent()).trim(),
+            order.boost ? 'Boost on' : 'Boost off',
+          )
+        }
+        if (seconds === 30) {
+          const ship = team + 1,
+            slot = ship * 2 + (team ^ round.swap)
+          await card.locator('button').nth(ship).click()
+          assert.equal(await button(page, 'Follow').getAttribute('aria-pressed'), 'true')
+          const focused = page.locator(`.vehicle[data-slot="${slot}"]`)
+          assert.equal(
+            await focused.getAttribute('aria-pressed'),
+            'true',
+            'Clicking a planned route selects the correct ship',
+          )
+          const name = (await focused.locator('span').textContent()).trim()
+          assert.ok(
+            (await page.locator('#focus').textContent()).startsWith(name),
+            'Follow telemetry belongs to the clicked route ship',
+          )
+        }
+      }
+      if (narrow) await noOverflow(page, `Model-directed round ${round.swap + 1} at ${seconds}s`)
+    }
+    await finalScores(page, round)
+    if (narrow) await noOverflow(page, `Model-directed round ${round.swap + 1} final breakdown`)
+  }
+  console.log(
+    `✓ ${narrow ? 'Mobile' : 'Desktop'} model-directed exhibition: official 98–96 total, both swaps, 30/60s radio seeks, quotes, routes, ship focus and round breakdown.`,
+  )
+}
+
 export async function cup(browser, url) {
   const context = await browser.newContext({
     viewport: { width: 1440, height: 1000 },
@@ -344,6 +442,7 @@ export async function cup(browser, url) {
     console.log(
       '✓ Local Cup practice, actual local-pilot CLI recording imports, swapped scores, and invalid/tampered transcript errors.',
     )
+    await commandExhibition(page, leagueURL)
     await circuitTrace(page)
 
     const small = await watch(mobileContext, 'cup-mobile', errors)
@@ -367,6 +466,10 @@ export async function cup(browser, url) {
     await noOverflow(small, 'Mobile Salvage lab')
     await small.locator('#load-field input[type=file]').setInputFiles(path)
     await noOverflow(small, 'Mobile recording file input')
+    for (const width of [320, 390]) {
+      await small.setViewportSize({ width, height: 844 })
+      await commandExhibition(small, leagueURL, { narrow: true })
+    }
     assert.deepEqual(errors, [], 'Browser errors while watching or practicing Salvage Cup')
     console.log(
       '✓ Cup standings, replays, deliveries, captains and recording imports fit narrow mobile layouts.',

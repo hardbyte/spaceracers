@@ -6,6 +6,7 @@ import { captains } from '../arena/captains.js'
 import { replayRound } from '../arena/competition.js'
 import { runLab } from './simulate.js'
 import { arenaPlayer } from './arena-viewer.js'
+import { breakdown } from './breakdown.js'
 
 const find = (id) => captains.find((c) => c.id === id)
 const badge = (t) =>
@@ -41,10 +42,15 @@ function strategyLink(c) {
   return `<a class="board" href="#captain/${c.id}"><div class="name">${badge(c)}<b>${esc(c.label)}</b>${icon('arrow')}</div><p>${esc(c.strategy)}</p></a>`
 }
 
-export function cup(root, data) {
+export function cup(root, data, exhibition) {
   if (data.version !== 2 || JSON.stringify(data.arenas) !== JSON.stringify(arenas))
     throw new Error('The arenas differ from the recorded cup. Check the season files.')
   const { matches } = data
+  const commanders = exhibition.teams.map((spec) => {
+    const captain = captains.find((c) => c.model === spec.split(':')[1])
+    if (!captain) throw new Error('Unknown command exhibition model.')
+    return { ...captain, name: 'Fleet command' }
+  })
   const table = standings(matches)
   let practice
   const $ = (selector) => root.querySelector(selector)
@@ -82,11 +88,12 @@ export function cup(root, data) {
           .join('')}</div>
       </section>
     </div>
-    <section class="brief">
-      <div><h2>Three ships. One captain.</h2><p>Each model wrote a program to direct its fleet. Every second, the captains choose which cores to chase and when to come home. Moving gates, drifting rocks and rival ships can change the best route.</p></div>
-      <a href="#arena-lab" class="btn">Try a matchup ${icon('arrow')}</a>
+    <section class="brief command-feature">
+      <div><div class="kicker">Exhibition · ${esc(exhibition.map.name)}</div>
+      <h2>Models at the helm</h2><p>In the Cup, programs written by the models fly the ships. Here, Sol and Terra took command themselves. Follow their radio calls and see the routes they chose as the score changed.</p></div>
+      <a href="#command/0" class="btn">${icon('play')} Watch Sol vs Terra</a>
     </section>
-    <section class="cup-links"><a href="../#salvage">Pilot a ship ${icon('arrow')}</a><a href="#season">See circuit standings ${icon('arrow')}</a><a href="#format">How scoring works ${icon('arrow')}</a></section>`
+    <section class="cup-links"><a href="#arena-lab">Try a matchup ${icon('arrow')}</a><a href="../#salvage">Pilot a ship ${icon('arrow')}</a><a href="#season">See circuit standings ${icon('arrow')}</a><a href="#format">How scoring works ${icon('arrow')}</a></section>`
   }
   function captain(id) {
     const c = table.find((t) => t.id === id)
@@ -124,10 +131,11 @@ export function cup(root, data) {
   function matchPage(match, index, local = false) {
     if (!match || !Number.isInteger(index) || !match.rounds[index]) return overview()
     const entry = match.rounds[index]
-    const map = local ? match.map : arenas[entry.arena]
+    const direct = match === exhibition
+    const map = local || direct ? match.map : arenas[entry.arena]
     const round = local ? entry : replayRound(map, entry, index % 2)
-    const teams = local ? match.crews : match.teams.map(find)
-    const href = (i) => (local ? '#scrimmage/' + i : link(match, i))
+    const teams = direct ? commanders : local ? match.crews : match.teams.map(find)
+    const href = (i) => (direct ? '#command/' + i : local ? '#scrimmage/' + i : link(match, i))
     const score = [0, 1].map((i) => sum(match.rounds, i))
     root.innerHTML = `<a class="back-link" href="${local ? '#arena-lab' : '#cup'}">${icon('back')} ${local ? 'Race lab' : 'Salvage Cup'}</a>
       <div class="series">
@@ -138,7 +146,7 @@ export function cup(root, data) {
       </div>`,
         )
         .join(
-          `<div class="series-score"><span class="eyebrow">${local ? 'Duel' : 'Series'} points</span><strong>${score[0]} <i>–</i> ${score[1]}</strong></div>`,
+          `<div class="series-score"><span class="eyebrow">${direct ? 'Exhibition' : local ? 'Duel' : 'Series'} points</span><strong>${score[0]} <i>–</i> ${score[1]}</strong></div>`,
         )}
       </div>
       <div class="broadcast arena-broadcast">
@@ -152,10 +160,17 @@ export function cup(root, data) {
         </div>
         <div id="replay"></div>
       </div>
+      ${breakdown(round, teams)}
       ${
-        local
-          ? '<p class="practice-note">Practice scores stay in this tab and never affect the cup.</p>'
-          : `
+        direct
+          ? `<section class="brief"><div><h2>How they played</h2>
+        <p>Every 30 seconds, the game clock stopped and both models received the same arena snapshot. Each sent a three-signal route for every ship. The teams swapped stations in the second round. These two rounds sit outside the Cup standings.</p></div>
+        <a class="btn" href="../arena/command.json" download>${icon('download')} Recording</a></section>
+        <section class="cup-links"><a href="../arena/briefing.txt">Read the briefing ${icon('arrow')}</a><a href="#arena-lab">Open a local match ${icon('arrow')}</a>
+        <a href="#salvage/sol/terra/0">Compare their Cup programs ${icon('arrow')}</a></section>`
+          : local
+            ? '<p class="practice-note">Practice scores stay in this tab and never affect the cup.</p>'
+            : `
         <h2>Points by arena</h2>
         <div class="board heat-table">${arenas
           .map((a, i) => {
@@ -193,7 +208,7 @@ export function cup(root, data) {
       </form>
       <form id="load-field" class="board stack">
         <h2>Watch a saved series</h2>
-        <p>Write a captain using the <a href="../arena/challenge.txt">Salvage prompt</a> and run a local duel. Open its JSON recording here. Files stay in this tab.</p>
+        <p>Write a captain using the <a href="../arena/challenge.txt">Salvage prompt</a> and run a local duel. Open its JSON recording here. Recordings from <code>scripts/command.mjs</code> also include each model’s fleet orders. Files stay in this tab.</p>
         <code>node scripts/salvage.mjs --map 1 --output duel.json examples/salvage-coach.mjs astra</code>
         <label class="field">Choose a Salvage recording<input type="file" accept=".json,application/json" required></label>
         <button class="btn">Load recording ${icon('upload')}</button>
@@ -229,6 +244,7 @@ export function cup(root, data) {
       )
   }
   return (page, a, b, h) => {
+    if (page === 'command') return matchPage(exhibition, Number(a || 0))
     if (page === 'salvage')
       return matchPage(
         matches.find((m) => m.teams[0] === a && m.teams[1] === b),

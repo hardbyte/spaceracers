@@ -664,15 +664,24 @@ dependencies = [
 ]
 
 [[package]]
+name = "spacerace-rooms"
+version = "0.2.0"
+dependencies = [
+ "serde",
+ "serde_json",
+ "spacerace-core",
+]
+
+[[package]]
 name = "spacerace-server"
 version = "0.2.0"
 dependencies = [
  "axum",
  "futures-util",
  "rand 0.10.5",
- "serde",
  "serde_json",
  "spacerace-core",
+ "spacerace-rooms",
  "tokio",
  "tokio-tungstenite 0.30.0",
  "tower-http",
@@ -685,6 +694,7 @@ dependencies = [
  "serde",
  "serde_json",
  "spacerace-core",
+ "spacerace-rooms",
  "wasm-bindgen",
 ]
 

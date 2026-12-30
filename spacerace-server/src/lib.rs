@@ -1,23 +1,35 @@
-mod lobby;
-mod protocol;
 mod socket;
 
-use std::{io, path::PathBuf, sync::Arc, time::Duration};
+use std::{
+    io,
+    path::PathBuf,
+    sync::{Arc, Mutex},
+    time::Duration,
+};
 
 use axum::{Json, Router, extract::State, routing::get};
 use spacerace_core::TICK_RATE;
+use spacerace_rooms::{MAX_CONNECTIONS, RoomListing, Rooms};
 use tokio::{
     net::TcpListener,
+    sync::Semaphore,
     time::{self, Instant, MissedTickBehavior},
 };
 use tower_http::services::ServeDir;
 
-use lobby::Hub;
-use protocol::RoomListing;
+struct Hub {
+    rooms: Mutex<Rooms<socket::Peer>>,
+    origin: Instant,
+    slots: Arc<Semaphore>,
+}
 
 /// Serve the browser client and authoritative race rooms on a single listener.
 pub async fn serve(listener: TcpListener, web_root: impl Into<PathBuf>) -> io::Result<()> {
-    let hub = Arc::new(Hub::default());
+    let hub = Arc::new(Hub {
+        rooms: Mutex::default(),
+        origin: Instant::now(),
+        slots: Arc::new(Semaphore::new(MAX_CONNECTIONS)),
+    });
     let app = Router::new()
         .route("/rooms", get(list_rooms))
         .route("/ws", get(socket::upgrade))
@@ -32,12 +44,12 @@ pub async fn serve(listener: TcpListener, web_root: impl Into<PathBuf>) -> io::R
         () = async {
             loop {
                 clock.tick().await;
-                hub.advance(Instant::now());
+                hub.rooms.lock().unwrap().advance(hub.origin.elapsed());
             }
         } => Ok(()),
     }
 }
 
 async fn list_rooms(State(hub): State<Arc<Hub>>) -> Json<Vec<RoomListing>> {
-    Json(hub.rooms())
+    Json(hub.rooms.lock().unwrap().rooms())
 }

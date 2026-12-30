@@ -1,0 +1,19 @@
+{
+  "$schema": "./node_modules/wrangler/config-schema.json",
+  "name": "spaceracers",
+  "main": "cloudflare/index.js",
+  "compatibility_date": "2026-12-01",
+  "workers_dev": true,
+  "preview_urls": false,
+  "vars": {
+    "SITE_URL": "https://hardbyte.github.io/spaceracers/"
+  },
+  "durable_objects": {
+    "bindings": [
+      { "name": "HUB", "class_name": "RaceHub" }
+    ]
+  },
+  "migrations": [
+    { "tag": "v1", "new_sqlite_classes": ["RaceHub"] }
+  ]
+}

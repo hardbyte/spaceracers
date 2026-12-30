@@ -332,10 +332,12 @@ function setup(host) {
     mode = 0,
     originalIndex = 0
   const modes = host
-    ? [
-        ['lock', 'Private'],
-        ['globe', 'Public'],
-      ]
+    ? host.peerMode
+      ? [['lock', 'Invite only']]
+      : [
+          ['lock', 'Private'],
+          ['globe', 'Public'],
+        ]
     : [
         ['flag', 'Race'],
         ['clock', 'Time trial'],
@@ -403,7 +405,9 @@ function setup(host) {
       $('#best').textContent = host
         ? mode === 1
           ? 'Listed in public rooms.'
-          : 'Invite friends with a room code.'
+          : host.peerMode
+            ? 'Your browser hosts this room. Keep the tab open.'
+            : 'Invite friends with a room code.'
         : trial
           ? best
             ? 'Best ghost · ' + time(best.tick)
@@ -557,9 +561,12 @@ try {
   engineReady = true
   const invite = new URL(location.href).searchParams.get('room')
   if (invite && /^[a-z0-9]{6}$/i.test(invite)) {
-    history.replaceState(null, '', location.pathname)
+    const url = new URL(location.href)
+    url.searchParams.delete('room')
+    history.replaceState(null, '', url)
     online(invite.toUpperCase())
   } else if (location.hash === '#salvage') salvage()
+  else if (location.hash === '#multiplayer') online()
 } catch (err) {
   console.error(err)
   toast('Could not load the race engine. Reload to try again.')

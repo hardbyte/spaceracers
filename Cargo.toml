@@ -1,6 +1,6 @@
 [workspace]
 resolver = "3"
-members = ["spacerace-core", "spacerace-server", "spacerace-wasm"]
+members = ["spacerace-core", "spacerace-rooms", "spacerace-server", "spacerace-wasm"]
 default-members = ["spacerace-server"]
 
 [workspace.package]

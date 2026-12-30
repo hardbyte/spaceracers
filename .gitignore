@@ -1,6 +1,8 @@
 /target
 .aider*
 /web/pkg/
+/web/peer-vendor/
+/.wrangler/
 /node_modules/
 /output/
 /.playwright-cli/

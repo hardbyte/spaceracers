@@ -8,18 +8,14 @@ use axum::{
     http::StatusCode,
     response::{IntoResponse, Response},
 };
+use spacerace_rooms::{MESSAGE_LIMIT, OUTBOUND_CAPACITY, Peer as RoomPeer, error_message};
 use tokio::{
     sync::{mpsc, watch},
     time::{self, Instant},
 };
 
-use crate::{
-    lobby::{Connection, Hub},
-    protocol::{Command, Event},
-};
+use crate::Hub;
 
-const MESSAGE_LIMIT: usize = 32 * 1024;
-const OUTBOUND_CAPACITY: usize = 32;
 const MESSAGES_PER_SECOND: usize = 120;
 const HEARTBEAT_INTERVAL: Duration = Duration::from_secs(15);
 const IDLE_TIMEOUT: Duration = Duration::from_secs(45);
@@ -37,14 +33,18 @@ impl Peer {
         let (shutdown, cancelled) = watch::channel(false);
         (Self { outbound, shutdown }, messages, cancelled)
     }
+}
 
-    pub fn send(&self, message: Utf8Bytes) {
+impl RoomPeer for Peer {
+    type Message = Utf8Bytes;
+
+    fn send(&self, message: Utf8Bytes) {
         if self.outbound.try_send(message).is_err() {
             self.shutdown.send_replace(true);
         }
     }
 
-    pub fn snapshot(&self, message: Utf8Bytes) {
+    fn snapshot(&self, message: Utf8Bytes) {
         // Slow connections can miss snapshots while retaining room and results events.
         if self.outbound.capacity() >= OUTBOUND_CAPACITY - 1 {
             let _ = self.outbound.try_send(message);
@@ -73,7 +73,10 @@ pub(crate) async fn upgrade(State(hub): State<Arc<Hub>>, upgrade: WebSocketUpgra
 
 async fn run(hub: Arc<Hub>, mut socket: WebSocket) {
     let (peer, mut messages, mut cancelled) = Peer::channel();
-    let mut connection = Connection::new(hub.next_player_id(), peer);
+    let id = hub.rooms.lock().unwrap().connect(peer);
+    if id == 0 {
+        return;
+    }
     let mut heartbeat = time::interval_at(Instant::now() + HEARTBEAT_INTERVAL, HEARTBEAT_INTERVAL);
     let mut last_received = Instant::now();
     let mut rate_window = last_received;
@@ -104,26 +107,21 @@ async fn run(hub: Arc<Hub>, mut socket: WebSocket) {
                 }
                 received_in_window += 1;
                 if received_in_window > MESSAGES_PER_SECOND {
-                    let event = Event::Error { message: "Too many WebSocket messages" };
-                    send(&mut socket, Message::Text(event.encode())).await;
+                    send(&mut socket, Message::Text(error_message("Too many WebSocket messages"))).await;
                     break;
                 }
-                let result = match message {
-                    Message::Text(data) => match serde_json::from_str::<Command>(&data) {
-                        Ok(command) => hub.command(&mut connection, command),
-                        Err(_) => Err("Invalid command or field value".into()),
-                    },
-                    Message::Binary(_) => Err("Send commands as JSON text".into()),
+                match message {
+                    Message::Text(data) => hub.rooms.lock().unwrap()
+                        .message(id, &data, hub.origin.elapsed(), rand::random),
+                    Message::Binary(_) => hub.rooms.lock().unwrap()
+                        .error(id, "Send commands as JSON text"),
                     Message::Close(_) => break,
-                    Message::Ping(_) | Message::Pong(_) => Ok(()),
-                };
-                if let Err(message) = result {
-                    connection.peer.send(Event::Error { message: &message }.encode());
+                    Message::Ping(_) | Message::Pong(_) => (),
                 }
             }
         }
     }
-    hub.leave(&mut connection);
+    hub.rooms.lock().unwrap().disconnect(id);
 }
 
 async fn send(socket: &mut WebSocket, message: Message) -> bool {

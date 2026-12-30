@@ -1,24 +1,20 @@
-use std::{
-    collections::BTreeMap,
-    sync::{
-        Arc, Mutex,
-        atomic::{AtomicU32, Ordering},
-    },
-    time::Duration,
-};
+//! Authoritative multiplayer rooms shared by the native server and browser relay.
+
+mod protocol;
+
+use std::{collections::BTreeMap, time::Duration};
 
 use spacerace_core::{Arena, ArenaControl, ArenaMap, Input, Race, Track};
-use tokio::{sync::Semaphore, time::Instant};
 
-use crate::{
-    protocol::{Command, Event, LobbyPhase, LobbyPlayer, PlayerProfile, RoomListing},
-    socket::Peer,
-};
+pub use protocol::RoomListing;
+use protocol::{Command, Event, LobbyPhase, LobbyPlayer, PlayerProfile};
 
 const MAX_SHIPS: usize = 8;
 const ARENA_SHIPS: usize = 6;
 const MAX_ROOMS: usize = 128;
-const MAX_CONNECTIONS: usize = 512;
+pub const MAX_CONNECTIONS: usize = 512;
+pub const MESSAGE_LIMIT: usize = 32 * 1024;
+pub const OUTBOUND_CAPACITY: usize = 32;
 const COUNTDOWN: Duration = Duration::from_secs(3);
 const RACE_LIMIT: Duration = Duration::from_secs(300);
 const FINISH_GRACE: Duration = Duration::from_secs(20);
@@ -29,66 +25,132 @@ const CODE_LENGTH: usize = 6;
 
 type CommandResult = Result<(), String>;
 
-pub(crate) struct Hub {
-    rooms: Mutex<BTreeMap<String, Room>>,
-    next_id: AtomicU32,
-    pub slots: Arc<Semaphore>,
+/// A transport's outbound channel. Snapshots may be dropped under backpressure.
+pub trait Peer: Clone {
+    type Message: From<String> + Clone;
+
+    fn send(&self, message: Self::Message);
+    fn snapshot(&self, message: Self::Message);
 }
 
-impl Default for Hub {
+pub struct Rooms<P> {
+    rooms: BTreeMap<String, Room<P>>,
+    connections: BTreeMap<u32, Connection<P>>,
+    next_id: u32,
+    now: Duration,
+}
+
+impl<P> Default for Rooms<P> {
     fn default() -> Self {
         Self {
-            rooms: Mutex::default(),
-            next_id: AtomicU32::new(1),
-            slots: Arc::new(Semaphore::new(MAX_CONNECTIONS)),
+            rooms: BTreeMap::new(),
+            connections: BTreeMap::new(),
+            next_id: 1,
+            now: Duration::ZERO,
         }
     }
 }
 
-pub(crate) struct Connection {
+struct Connection<P> {
     id: u32,
-    pub peer: Peer,
+    peer: P,
     room: Option<String>,
 }
 
-impl Connection {
-    pub fn new(id: u32, peer: Peer) -> Self {
-        Self {
-            id,
-            peer,
-            room: None,
+impl<P: Peer> Rooms<P> {
+    /// Returns zero at capacity or when all connection IDs have been issued.
+    /// IDs are never reused, so late packets cannot affect a different player.
+    pub fn connect(&mut self, peer: P) -> u32 {
+        if self.connections.len() >= MAX_CONNECTIONS || self.next_id == 0 {
+            return 0;
         }
-    }
-}
-
-impl Hub {
-    pub fn next_player_id(&self) -> u32 {
-        self.next_id.fetch_add(1, Ordering::Relaxed)
+        let id = self.next_id;
+        self.next_id = id.checked_add(1).unwrap_or(0);
+        self.connections.insert(
+            id,
+            Connection {
+                id,
+                peer,
+                room: None,
+            },
+        );
+        id
     }
 
     pub fn rooms(&self) -> Vec<RoomListing> {
-        self.rooms
-            .lock()
-            .unwrap()
-            .values()
-            .filter_map(Room::listing)
-            .collect()
+        self.rooms.values().filter_map(Room::listing).collect()
     }
 
-    pub fn command(&self, connection: &mut Connection, command: Command) -> CommandResult {
+    pub fn active(&self) -> bool {
+        self.rooms
+            .values()
+            .any(|room| matches!(room.phase, Phase::Countdown { .. } | Phase::Racing { .. }))
+    }
+
+    /// Dispatch one JSON command and send any protocol error to its peer.
+    pub fn message(&mut self, id: u32, text: &str, now: Duration, entropy: impl FnOnce() -> u32) {
+        if !self.connections.contains_key(&id) {
+            return;
+        }
+        let result = if text.len() > MESSAGE_LIMIT {
+            Err("Command exceeds the message size limit".into())
+        } else {
+            match serde_json::from_str(text) {
+                Ok(command) => self.command(id, command, now, entropy),
+                Err(_) => Err("Invalid command or field value".into()),
+            }
+        };
+        if let Err(message) = result {
+            self.error(id, &message);
+        }
+    }
+
+    pub fn error(&self, id: u32, message: &str) {
+        if let Some(connection) = self.connections.get(&id) {
+            connection.peer.send(error_message(message));
+        }
+    }
+
+    fn command(
+        &mut self,
+        id: u32,
+        command: Command,
+        now: Duration,
+        entropy: impl FnOnce() -> u32,
+    ) -> CommandResult {
+        let Some(connection) = self.connections.get_mut(&id) else {
+            return Ok(());
+        };
+        self.now = self.now.max(now);
+        let now = self.now;
+        let rooms = &mut self.rooms;
         match command {
             Command::Create {
                 player,
                 track,
                 public,
                 bots,
-            } => self.create(connection, player, Course::Circuit { track, bots }, public)?,
+            } => Self::create(
+                rooms,
+                connection,
+                player,
+                Course::Circuit { track, bots },
+                public,
+                entropy,
+            )?,
             Command::CreateArena {
                 player,
                 arena,
                 public,
             } => {
-                self.create(connection, player, Course::Arena(arena), public)?;
+                Self::create(
+                    rooms,
+                    connection,
+                    player,
+                    Course::Arena(arena),
+                    public,
+                    entropy,
+                )?;
             }
             Command::Join { player, code } => {
                 if connection.room.is_some() {
@@ -100,7 +162,6 @@ impl Hub {
                 {
                     return Err("Enter a six-character room code".into());
                 }
-                let mut rooms = self.rooms.lock().unwrap();
                 let room = rooms.get_mut(&code).ok_or("Room not found")?;
                 if !matches!(room.phase, Phase::Lobby) {
                     return Err("This room already has a race in progress".into());
@@ -113,7 +174,7 @@ impl Hub {
                 room.broadcast_lobby();
             }
             Command::Start => {
-                self.in_room(connection, |room, id| room.start(id))?;
+                Self::in_room(rooms, connection)?.start(id, now)?;
             }
             Command::Input {
                 turn,
@@ -125,24 +186,23 @@ impl Hub {
                 if !(-1.0..=1.0).contains(&turn) || !(-1.0..=1.0).contains(&throttle) {
                     return Err("Turn and throttle must be between -1 and 1".into());
                 }
-                self.in_room(connection, |room, id| {
-                    room.input(
-                        id,
-                        Input {
-                            turn,
-                            throttle,
-                            boost,
-                            reset,
-                        },
-                        target,
-                    )
-                })?;
+                Self::in_room(rooms, connection)?.input(
+                    id,
+                    Input {
+                        turn,
+                        throttle,
+                        boost,
+                        reset,
+                    },
+                    target,
+                    now,
+                )?;
             }
             Command::Rematch => {
-                self.in_room(connection, |room, id| room.rematch(id))?;
+                Self::in_room(rooms, connection)?.rematch(id)?;
             }
             Command::Leave => {
-                self.leave(connection);
+                Self::leave(rooms, connection);
                 connection.peer.send(Event::Left.encode());
             }
             Command::Ping { time } => connection.peer.send(Event::Pong { time }.encode()),
@@ -151,29 +211,32 @@ impl Hub {
     }
 
     fn create(
-        &self,
-        connection: &mut Connection,
+        rooms: &mut BTreeMap<String, Room<P>>,
+        connection: &mut Connection<P>,
         player: PlayerProfile,
         course: Course,
         public: bool,
+        entropy: impl FnOnce() -> u32,
     ) -> CommandResult {
         if connection.room.is_some() {
             return Err("Leave your current room first".into());
         }
         let player = player.validate()?;
         course.validate()?;
-        let mut rooms = self.rooms.lock().unwrap();
         if rooms.len() >= MAX_ROOMS {
             return Err("Room limit reached. Try again later".into());
         }
-        let code = loop {
-            let candidate: String = (0..CODE_LENGTH)
-                .map(|_| char::from(CODE_CHARS[rand::random_range(0..CODE_CHARS.len())]))
-                .collect();
-            if !rooms.contains_key(&candidate) {
-                break candidate;
-            }
-        };
+        let seed = entropy();
+        let code = (0..=rooms.len() as u32)
+            .map(|offset| {
+                // An odd stride visits distinct 30-bit codes, even when the seed repeats.
+                let value = seed.wrapping_add(offset.wrapping_mul(0x9e37_79b9));
+                (0..CODE_LENGTH)
+                    .map(|index| char::from(CODE_CHARS[((value >> (index * 5)) & 31) as usize]))
+                    .collect::<String>()
+            })
+            .find(|candidate| !rooms.contains_key(candidate))
+            .ok_or("Room limit reached. Try again later")?;
         let room = Room {
             code: code.clone(),
             course,
@@ -188,25 +251,21 @@ impl Hub {
         Ok(())
     }
 
-    fn in_room(
-        &self,
-        connection: &Connection,
-        command: impl FnOnce(&mut Room, u32) -> CommandResult,
-    ) -> CommandResult {
-        let mut rooms = self.rooms.lock().unwrap();
-        let room = connection
+    fn in_room<'a>(
+        rooms: &'a mut BTreeMap<String, Room<P>>,
+        connection: &Connection<P>,
+    ) -> Result<&'a mut Room<P>, String> {
+        connection
             .room
             .as_ref()
             .and_then(|code| rooms.get_mut(code))
-            .ok_or("Join or create a room first")?;
-        command(room, connection.id)
+            .ok_or_else(|| "Join or create a room first".into())
     }
 
-    pub fn leave(&self, connection: &mut Connection) {
+    fn leave(rooms: &mut BTreeMap<String, Room<P>>, connection: &mut Connection<P>) {
         let Some(code) = connection.room.take() else {
             return;
         };
-        let mut rooms = self.rooms.lock().unwrap();
         let Some(room) = rooms.get_mut(&code) else {
             return;
         };
@@ -215,18 +274,30 @@ impl Hub {
         }
     }
 
-    pub fn advance(&self, now: Instant) {
-        for room in self.rooms.lock().unwrap().values_mut() {
-            room.advance(now);
+    pub fn disconnect(&mut self, id: u32) {
+        if let Some(mut connection) = self.connections.remove(&id) {
+            Self::leave(&mut self.rooms, &mut connection);
+        }
+    }
+
+    /// Advance the simulation by one fixed tick using a monotonic elapsed time.
+    pub fn advance(&mut self, now: Duration) {
+        self.now = self.now.max(now);
+        for room in self.rooms.values_mut() {
+            room.advance(self.now);
         }
     }
 }
 
-struct Player {
+pub fn error_message<T: From<String>>(message: &str) -> T {
+    Event::Error { message }.encode()
+}
+
+struct Player<P> {
     id: u32,
     profile: PlayerProfile,
-    peer: Option<Peer>,
-    input: Option<(Instant, Controls)>,
+    peer: Option<P>,
+    input: Option<(Duration, Controls)>,
 }
 
 #[derive(Clone, Copy, Default)]
@@ -235,8 +306,8 @@ struct Controls {
     target: Option<i32>,
 }
 
-impl Player {
-    fn new(connection: &Connection, profile: PlayerProfile) -> Self {
+impl<P: Peer> Player<P> {
+    fn new(connection: &Connection<P>, profile: PlayerProfile) -> Self {
         Self {
             id: connection.id,
             profile,
@@ -245,11 +316,9 @@ impl Player {
         }
     }
 
-    fn controls(&mut self, now: Instant) -> Controls {
+    fn controls(&mut self, now: Duration) -> Controls {
         match self.input {
-            Some((received, input)) if now.saturating_duration_since(received) < INPUT_TIMEOUT => {
-                input
-            }
+            Some((received, input)) if now.saturating_sub(received) < INPUT_TIMEOUT => input,
             _ => {
                 self.input = None;
                 Controls::default()
@@ -258,12 +327,12 @@ impl Player {
     }
 }
 
-struct Room {
+struct Room<P> {
     code: String,
     course: Course,
     public: bool,
     host: u32,
-    players: Vec<Player>,
+    players: Vec<Player<P>>,
     phase: Phase,
 }
 
@@ -328,12 +397,12 @@ enum Phase {
     Lobby,
     Countdown {
         game: Game,
-        until: Instant,
+        until: Duration,
         announced_ms: u32,
     },
     Racing {
         game: Game,
-        started: Instant,
+        started: Duration,
     },
     Results,
 }
@@ -341,13 +410,13 @@ enum Phase {
 enum Game {
     Circuit {
         race: Race,
-        first_finish: Option<Instant>,
+        first_finish: Option<Duration>,
     },
     Arena(Box<Arena>),
 }
 
 impl Game {
-    fn broadcast_grid(&self, players: &[Player]) {
+    fn broadcast_grid<P: Peer>(&self, players: &[Player<P>]) {
         match self {
             Self::Circuit { race, .. } => broadcast_state(players, race, RACE_LIMIT, false, true),
             Self::Arena(arena) => broadcast(
@@ -367,12 +436,17 @@ impl Game {
         }
     }
 
-    fn advance(&mut self, players: &mut [Player], started: Instant, now: Instant) -> bool {
+    fn advance<P: Peer>(
+        &mut self,
+        players: &mut [Player<P>],
+        started: Duration,
+        now: Duration,
+    ) -> bool {
         match self {
             Self::Circuit { race, first_finish } => {
-                let mut until = started + RACE_LIMIT;
+                let mut until = started.saturating_add(RACE_LIMIT);
                 if let Some(finished_at) = *first_finish {
-                    until = until.min(finished_at + FINISH_GRACE);
+                    until = until.min(finished_at.saturating_add(FINISH_GRACE));
                 }
                 if now < until {
                     let mut inputs = [Input::default(); MAX_SHIPS];
@@ -383,17 +457,11 @@ impl Game {
                 }
                 if first_finish.is_none() && race.ships.iter().any(|ship| ship.finished.is_some()) {
                     *first_finish = Some(now);
-                    until = until.min(now + FINISH_GRACE);
+                    until = until.min(now.saturating_add(FINISH_GRACE));
                 }
                 let done = now >= until || race.finished();
                 if done || race.tick.is_multiple_of(SNAPSHOT_TICKS) {
-                    broadcast_state(
-                        players,
-                        race,
-                        until.saturating_duration_since(now),
-                        done,
-                        done,
-                    );
+                    broadcast_state(players, race, until.saturating_sub(now), done, done);
                 }
                 done
             }
@@ -443,7 +511,7 @@ impl Phase {
     }
 }
 
-impl Room {
+impl<P: Peer> Room<P> {
     fn listing(&self) -> Option<RoomListing> {
         let capacity = self.course.capacity();
         if !self.public || !matches!(self.phase, Phase::Lobby) || self.players.len() >= capacity {
@@ -494,7 +562,7 @@ impl Room {
         }
     }
 
-    fn start(&mut self, id: u32) -> CommandResult {
+    fn start(&mut self, id: u32, now: Duration) -> CommandResult {
         if self.host != id {
             return Err("Only the host can start the race".into());
         }
@@ -505,7 +573,7 @@ impl Room {
         let announced_ms = millis(COUNTDOWN);
         self.phase = Phase::Countdown {
             game,
-            until: Instant::now() + COUNTDOWN,
+            until: now.saturating_add(COUNTDOWN),
             announced_ms,
         };
         self.broadcast_lobby();
@@ -516,14 +584,20 @@ impl Room {
         Ok(())
     }
 
-    fn input(&mut self, id: u32, manual: Input, target: Option<i32>) -> CommandResult {
+    fn input(
+        &mut self,
+        id: u32,
+        manual: Input,
+        target: Option<i32>,
+        now: Duration,
+    ) -> CommandResult {
         if let Some(target) = target {
             self.course.validate_target(target)?;
         }
         if matches!(self.phase, Phase::Countdown { .. } | Phase::Racing { .. })
             && let Some(player) = self.players.iter_mut().find(|player| player.id == id)
         {
-            player.input = Some((Instant::now(), Controls { manual, target }));
+            player.input = Some((now, Controls { manual, target }));
         }
         Ok(())
     }
@@ -569,7 +643,7 @@ impl Room {
         true
     }
 
-    fn advance(&mut self, now: Instant) {
+    fn advance(&mut self, now: Duration) {
         match &mut self.phase {
             Phase::Lobby | Phase::Results => (),
             Phase::Countdown {
@@ -607,8 +681,8 @@ fn millis(duration: Duration) -> u32 {
     duration.as_millis() as u32
 }
 
-fn broadcast(players: &[Player], event: Event<'_>, reliable: bool) {
-    let message = event.encode();
+fn broadcast<P: Peer>(players: &[Player<P>], event: Event<'_>, reliable: bool) {
+    let message: P::Message = event.encode();
     for peer in players.iter().filter_map(|player| player.peer.as_ref()) {
         if reliable {
             peer.send(message.clone());
@@ -618,8 +692,8 @@ fn broadcast(players: &[Player], event: Event<'_>, reliable: bool) {
     }
 }
 
-fn broadcast_state(
-    players: &[Player],
+fn broadcast_state<P: Peer>(
+    players: &[Player<P>],
     race: &Race,
     remaining: Duration,
     done: bool,
@@ -639,19 +713,82 @@ fn broadcast_state(
 
 #[cfg(test)]
 mod tests {
+    use std::{cell::RefCell, collections::VecDeque, rc::Rc};
+
     use super::*;
     use serde_json::{Value, json};
 
+    #[derive(Clone, Default)]
+    struct Inbox(Rc<RefCell<VecDeque<String>>>);
+
+    impl Peer for Inbox {
+        type Message = String;
+
+        fn send(&self, message: String) {
+            self.0.borrow_mut().push_back(message);
+        }
+
+        fn snapshot(&self, message: String) {
+            self.send(message);
+        }
+    }
+
+    impl Inbox {
+        fn next(&self) -> Option<Value> {
+            self.0
+                .borrow_mut()
+                .pop_front()
+                .map(|message| serde_json::from_str(&message).unwrap())
+        }
+
+        fn clear(&self) {
+            self.0.borrow_mut().clear();
+        }
+    }
+
+    #[test]
+    fn repeated_entropy_produces_distinct_codes_up_to_the_room_limit() {
+        let mut hub = Rooms::default();
+        let create = json!({
+            "type":"create", "public":true, "bots":0,
+            "player":{"name":"Pilot","skin":{"hull":0,"color":"#221133","accent":"#aaccee","pattern":0}},
+            "track":{
+                "name":"Circuit", "theme":1, "width":160, "laps":1,
+                "points":[[1000,400],[1540,520],[1620,1070],[1100,1350],[510,1140],[470,650]],
+                "boosts":[]
+            }
+        }).to_string();
+        for _ in 0..MAX_ROOMS {
+            let id = hub.connect(Inbox::default());
+            hub.message(id, &create, Duration::ZERO, || 0);
+        }
+        let listings = hub.rooms();
+        assert_eq!(listings.len(), MAX_ROOMS);
+        assert!(listings.iter().any(|room| room.code == "AAAAAA"));
+        assert!(
+            listings
+                .windows(2)
+                .all(|rooms| rooms[0].code != rooms[1].code)
+        );
+
+        let mailbox = Inbox::default();
+        let id = hub.connect(mailbox.clone());
+        hub.message(id, &create, Duration::ZERO, || 0);
+        assert_eq!(
+            mailbox.next().unwrap()["message"],
+            "Room limit reached. Try again later"
+        );
+    }
+
     #[test]
     fn first_finisher_shortens_deadline_and_host_can_reopen_room() {
-        let hub = Hub::default();
-        let (peer, mut guest_messages, _shutdown) = Peer::channel();
-        let mut guest = Connection::new(hub.next_player_id(), peer);
-        let (peer, _host_messages, _shutdown) = Peer::channel();
-        let mut host = Connection::new(hub.next_player_id(), peer);
+        let mut hub = Rooms::default();
+        let guest_messages = Inbox::default();
+        let guest = hub.connect(guest_messages.clone());
+        let host = hub.connect(Inbox::default());
         let player = json!({"name":"Pilot","skin":{"hull":0,"color":"#221133","accent":"#aaccee","pattern":0}});
         hub.command(
-            &mut host,
+            host,
             serde_json::from_value(json!({
                 "type":"create", "player":player, "public":true, "bots":1,
                 "track": {
@@ -661,22 +798,25 @@ mod tests {
                 }
             }))
             .unwrap(),
+            Duration::ZERO,
+            || 0,
         )
         .unwrap();
-        let code = host.room.clone().unwrap();
+        let code = hub.rooms()[0].code.clone();
         hub.command(
-            &mut guest,
+            guest,
             serde_json::from_value(json!({"type":"join","player":player,"code":code})).unwrap(),
+            Duration::ZERO,
+            || 0,
         )
         .unwrap();
-        hub.command(&mut host, Command::Start).unwrap();
-        hub.leave(&mut host);
-        let start = Instant::now() + COUNTDOWN;
+        hub.command(host, Command::Start, hub.now, || 0).unwrap();
+        hub.disconnect(host);
+        let start = COUNTDOWN;
         hub.advance(start);
 
         {
-            let mut rooms = hub.rooms.lock().unwrap();
-            let room = rooms.get_mut(&code).unwrap();
+            let room = hub.rooms.get_mut(&code).unwrap();
             let Phase::Racing {
                 game: Game::Circuit { race, .. },
                 started,
@@ -688,38 +828,38 @@ mod tests {
             race.tick = 2;
             race.ships[2].finished = Some(2);
         }
-        while guest_messages.try_recv().is_ok() {}
+        guest_messages.clear();
         let first_finish = start + Duration::from_millis(50);
         hub.advance(first_finish);
-        let snapshot: Value = serde_json::from_str(&guest_messages.try_recv().unwrap()).unwrap();
+        let snapshot: Value = guest_messages.next().unwrap();
         assert_eq!(snapshot["tick"], 3);
         assert_eq!(snapshot["done"], false);
         assert_eq!(snapshot["remainingMs"], millis(FINISH_GRACE));
 
         hub.advance(first_finish + FINISH_GRACE);
-        let results: Value = serde_json::from_str(&guest_messages.try_recv().unwrap()).unwrap();
+        let results: Value = guest_messages.next().unwrap();
         assert_eq!(results["done"], true);
         assert_eq!(results["remainingMs"], 0);
         assert_eq!(results["ships"][1]["finished"], Value::Null);
         assert_eq!(results["ships"][2]["finished"], 2);
-        let lobby: Value = serde_json::from_str(&guest_messages.try_recv().unwrap()).unwrap();
+        let lobby: Value = guest_messages.next().unwrap();
         assert_eq!(lobby["phase"], "results");
-        assert_eq!(lobby["host"], guest.id);
+        assert_eq!(lobby["host"], guest);
         assert!(hub.rooms().is_empty());
 
-        hub.command(&mut guest, Command::Rematch).unwrap();
-        let lobby: Value = serde_json::from_str(&guest_messages.try_recv().unwrap()).unwrap();
+        hub.command(guest, Command::Rematch, hub.now, || 0).unwrap();
+        let lobby: Value = guest_messages.next().unwrap();
         assert_eq!(lobby["phase"], "lobby");
         assert_eq!(lobby["players"].as_array().unwrap().len(), 1);
         assert_eq!(hub.rooms()[0].players, 1);
         assert_eq!(hub.rooms()[0].code, code);
 
-        hub.command(&mut guest, Command::Start).unwrap();
+        hub.command(guest, Command::Start, hub.now, || 0).unwrap();
         let next_start = first_finish + FINISH_GRACE + COUNTDOWN;
         hub.advance(next_start);
-        while guest_messages.try_recv().is_ok() {}
+        guest_messages.clear();
         hub.advance(next_start + RACE_LIMIT);
-        let results: Value = serde_json::from_str(&guest_messages.try_recv().unwrap()).unwrap();
+        let results: Value = guest_messages.next().unwrap();
         assert_eq!(results["ships"].as_array().unwrap().len(), 2);
         assert_eq!(results["done"], true);
         assert_eq!(results["tick"], 0);
@@ -728,9 +868,9 @@ mod tests {
 
     #[test]
     fn arena_results_publish_at_the_map_tick_limit_and_rematch_resets_state() {
-        let hub = Hub::default();
-        let (peer, mut messages, _shutdown) = Peer::channel();
-        let mut host = Connection::new(hub.next_player_id(), peer);
+        let mut hub = Rooms::default();
+        let messages = Inbox::default();
+        let host = hub.connect(messages.clone());
         let command = serde_json::from_value(json!({
             "type":"createArena", "public":true,
             "player":{"name":"Pilot","skin":{"hull":0,"color":"#221133","accent":"#aaccee","pattern":0}},
@@ -741,16 +881,16 @@ mod tests {
                 "walls":[]
             }
         })).unwrap();
-        hub.command(&mut host, command).unwrap();
-        hub.command(&mut host, Command::Start).unwrap();
-        let start = Instant::now() + COUNTDOWN;
+        hub.command(host, command, Duration::ZERO, || 0).unwrap();
+        let code = hub.rooms()[0].code.clone();
+        hub.command(host, Command::Start, hub.now, || 0).unwrap();
+        let start = COUNTDOWN;
         hub.advance(start);
-        while messages.try_recv().is_ok() {}
+        messages.clear();
 
         let end_tick = 60 * spacerace_core::TICK_RATE;
         {
-            let mut rooms = hub.rooms.lock().unwrap();
-            let room = rooms.get_mut(host.room.as_ref().unwrap()).unwrap();
+            let room = hub.rooms.get_mut(&code).unwrap();
             let Phase::Racing {
                 game: Game::Arena(arena),
                 ..
@@ -764,20 +904,19 @@ mod tests {
             arena.state.ships[1].banked = 1;
         }
         hub.advance(start + Duration::from_secs(60));
-        let state: Value = serde_json::from_str(&messages.try_recv().unwrap()).unwrap();
+        let state: Value = messages.next().unwrap();
         assert_eq!(state["type"], "arenaState");
         assert_eq!(state["state"]["tick"], end_tick);
         assert_eq!(state["state"]["scores"], json!([2, 1]));
         assert_eq!(state["done"], true);
-        let lobby: Value = serde_json::from_str(&messages.try_recv().unwrap()).unwrap();
+        let lobby: Value = messages.next().unwrap();
         assert_eq!(lobby["phase"], "results");
         assert!(hub.rooms().is_empty());
 
-        hub.command(&mut host, Command::Rematch).unwrap();
+        hub.command(host, Command::Rematch, hub.now, || 0).unwrap();
         assert_eq!(hub.rooms()[0].arena, Some(true));
-        hub.command(&mut host, Command::Start).unwrap();
-        let states = std::iter::from_fn(|| messages.try_recv().ok())
-            .map(|message| serde_json::from_str::<Value>(&message).unwrap());
+        hub.command(host, Command::Start, hub.now, || 0).unwrap();
+        let states = std::iter::from_fn(|| messages.next());
         let reset = states
             .filter(|message| message["type"] == "arenaState")
             .last()

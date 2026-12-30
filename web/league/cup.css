@@ -137,7 +137,7 @@
 .lab-tabs {
   margin-top: 24px;
 }
-#load-field code {
+#load-field > code {
   background: #071128;
   border-radius: 5px;
   padding: 16px;
@@ -235,5 +235,126 @@
   }
   .arena-broadcast .vehicle {
     font-size: 14px;
+  }
+}
+.command-feature .kicker {
+  font-size: 13px;
+}
+.radio {
+  grid-column: 1 / -1;
+  padding: 22px;
+  border-top: 1px solid var(--line);
+  background: #101f38;
+}
+.radio-head,
+.radio-head > div,
+.dispatches article > div {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+.radio-head {
+  justify-content: space-between;
+  margin-bottom: 18px;
+}
+.radio h2 {
+  font-size: 28px;
+}
+.radio-head button {
+  padding: 8px 16px;
+  border-radius: 4px;
+  background: #0a162c;
+  color: #c4d7ed;
+  border: 1px solid #2b466c;
+  font-variant-numeric: tabular-nums;
+  font-weight: 700;
+}
+.radio-head button[aria-pressed='true'] {
+  color: white;
+  background: #304c72;
+  border-color: #7597c2;
+}
+.radio-head button:hover {
+  border-color: #fa9c60;
+}
+.dispatches {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 16px;
+}
+.dispatches article {
+  background: #081428;
+  border-left: 3px solid var(--team);
+  padding: 16px 18px;
+  display: flex;
+  flex-direction: column;
+  overflow-wrap: anywhere;
+}
+.dispatches h3 {
+  color: var(--team);
+  font: italic 800 23px/1.1 var(--heading);
+  text-transform: uppercase;
+}
+.dispatches blockquote {
+  margin: 9px 0 18px;
+  line-height: 1.45;
+  flex: 1;
+}
+.dispatches button {
+  flex: 1;
+  display: grid;
+  gap: 6px;
+  text-align: left;
+  border: 1px solid var(--line);
+  padding: 9px 11px;
+  background: #101f38;
+  border-radius: 5px;
+}
+.dispatches button:hover {
+  border-color: var(--team);
+}
+.dispatches button span,
+.dispatches button small {
+  color: #a8beda;
+  font-size: 14px;
+}
+.dispatches button b {
+  font-size: 15px;
+  color: #fff;
+  white-space: nowrap;
+}
+.radio > p {
+  font-size: 14px;
+  color: #aec2df;
+  margin: 14px 0 0;
+}
+@media (max-width: 1020px) {
+  .dispatches {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+@media (max-width: 560px) {
+  .radio {
+    padding: 16px 12px;
+  }
+  .radio-head button {
+    padding: 8px 12px;
+  }
+  .dispatches article {
+    padding: 14px 12px;
+  }
+  .dispatches button {
+    flex: 1 0 100%;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 4px;
+    padding: 10px 8px;
+  }
+  .dispatches button b,
+  .dispatches button span,
+  .dispatches button small {
+    font-size: 13px;
   }
 }

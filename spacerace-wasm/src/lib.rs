@@ -2,6 +2,9 @@
 //! validation and progress rules. Only draw calls and I/O belong in JS.
 mod arena;
 mod classic;
+mod relay;
+
+pub use relay::Relay;
 
 use spacerace_core::{Input, Order, Race, Track};
 use wasm_bindgen::prelude::*;
