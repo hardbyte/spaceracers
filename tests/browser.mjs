@@ -1,0 +1,704 @@
+/**
+ * End-to-end smoke test using real Chromium, WebAssembly and WebSockets.
+ *
+ * Once: npm ci && npx playwright install chromium
+ * Build: npm run build && cargo build --locked --bin spacerace-server
+ * Run:   node tests/browser.mjs
+ * Or:    BASE_URL=http://127.0.0.1:5173 CHROME_CHANNEL=chrome node tests/browser.mjs
+ *
+ * Without BASE_URL an existing release/debug server binary starts on an ephemeral
+ * loopback port and is stopped afterward. SERVER_BINARY overrides its location.
+ * CHROME_CHANNEL selects an installed Chrome channel instead of bundled Chromium.
+ * BROWSER_SCOPE=league, game or finish selects a section (default: all).
+ * The finish scope runs the two-browser race, rematch and host migration.
+ * BROWSER_ARTIFACT_DIR optionally saves screenshots when an assertion fails.
+ * This script uses fresh isolated profiles and never changes the user's browser.
+ */
+import assert from 'node:assert/strict'
+import { access, mkdir } from 'node:fs/promises'
+import { spawn } from 'node:child_process'
+import { resolve } from 'node:path'
+import { fileURLToPath } from 'node:url'
+import { setTimeout as delay } from 'node:timers/promises'
+import { chromium } from 'playwright'
+import { arenaPlay } from './arena-play.mjs'
+import { finishRace } from './finish.mjs'
+
+const repo = fileURLToPath(new URL('..', import.meta.url))
+const timeout = 20_000
+const issues = []
+const pages = []
+const scope = process.env.BROWSER_SCOPE || 'all'
+let server, browser
+
+async function serverURL() {
+  if (process.env.BASE_URL) return new URL(process.env.BASE_URL).href
+  const candidates = process.env.SERVER_BINARY
+    ? [resolve(process.env.SERVER_BINARY)]
+    : ['target/release/spacerace-server', 'target/debug/spacerace-server'].map((path) => resolve(repo, path))
+  let binary
+  for (const candidate of candidates) {
+    try {
+      await access(candidate)
+      binary = candidate
+      break
+    } catch {
+      /* Try the next built binary. */
+    }
+  }
+  assert.ok(binary, 'Build the server first: cargo build --locked --bin spacerace-server, or set BASE_URL.')
+  server = spawn(binary, [], {
+    cwd: repo,
+    env: { ...process.env, BIND_ADDR: '127.0.0.1:0', WEB_ROOT: resolve(repo, 'web') },
+    stdio: ['ignore', 'pipe', 'pipe'],
+  })
+  return new Promise((accept, reject) => {
+    let output = ''
+    const timer = setTimeout(
+      () => reject(new Error(`Server did not start within 15 seconds.\n${output}`)),
+      15_000,
+    )
+    const fail = (error) => {
+      clearTimeout(timer)
+      reject(error)
+    }
+    server.once('error', fail)
+    server.once('exit', (code) => fail(new Error(`Server exited with code ${code}.\n${output}`)))
+    const read = (chunk) => {
+      output = (output + chunk.toString()).slice(-8000)
+      const match = output.match(/http:\/\/127\.0\.0\.1:\d+/)
+      if (match) {
+        clearTimeout(timer)
+        accept(match[0] + '/')
+      }
+    }
+    server.stdout.on('data', read)
+    server.stderr.on('data', read)
+  })
+}
+
+async function waitForServer(url) {
+  const deadline = Date.now() + timeout
+  let lastError
+  while (Date.now() < deadline) {
+    try {
+      const response = await fetch(url, { signal: AbortSignal.timeout(2000) })
+      if (response.ok) return
+      lastError = new Error(`HTTP ${response.status}`)
+    } catch (error) {
+      lastError = error
+    }
+    await delay(100)
+  }
+  throw new Error(`Space Racers is unavailable at ${url}: ${lastError?.message}`)
+}
+
+function watch(page, name) {
+  pages.push({ page, name })
+  page.setDefaultTimeout(timeout)
+  page.on('pageerror', (error) => issues.push(`${name}: ${error.stack || error.message}`))
+  page.on('console', (event) => {
+    if (event.type() === 'error') issues.push(`${name}: ${event.text()}`)
+  })
+  return page
+}
+
+async function boot(page, url) {
+  await page.goto(url, { waitUntil: 'networkidle' })
+  await screen(page, 'home')
+  // Wait for the same shared initialization promise as app.js, without adding a
+  // test hook or relying on arbitrary delays before selecting a race.
+  await page.evaluate(async () => {
+    const engine = await import(new URL('pkg/engine.js', location.href).href)
+    await engine.default()
+  })
+  await page.getByRole('navigation', { name: 'Main menu' }).waitFor()
+}
+
+async function screen(page, name) {
+  await page.waitForFunction((expected) => document.body.dataset.screen === expected, name, { timeout })
+}
+
+const action = (page, name) => page.locator(`[data-action="${name}"]`)
+const menu = (page, name) =>
+  page.getByRole('navigation', { name: 'Main menu' }).getByRole('button', { name, exact: true })
+const pause = (page) => page.getByRole('button', { name: 'Race menu', exact: true })
+
+async function editorReady(page) {
+  await page.waitForFunction(() =>
+    document.querySelector('.editor-status')?.textContent.includes('Ready to race'),
+  )
+}
+
+async function replayReady(page) {
+  // A hash changes before its hashchange handler finishes computing the heat.
+  // Wait for the rendered picker to agree with the URL before inspecting it.
+  await page.waitForFunction(
+    () =>
+      document.querySelector('.race-picker .heat-links a.chosen')?.hash === location.hash &&
+      Boolean(document.querySelector('#replay canvas')),
+  )
+}
+
+async function advanceRace(page, key = 'KeyW') {
+  await page.keyboard.down(key)
+  try {
+    await page.waitForFunction(() => Number(document.querySelector('#speed')?.textContent) > 35)
+    assert.notEqual(
+      await page.locator('#elapsed').innerText(),
+      '00:00.000',
+      'Race clock must advance with driving',
+    )
+  } finally {
+    await page.keyboard.up(key)
+  }
+}
+
+async function noOverflow(page, label) {
+  const sizes = await page.evaluate(() => ({
+    viewport: innerWidth,
+    document: document.documentElement.scrollWidth,
+    view: (document.querySelector('#view') || document.querySelector('main')).scrollWidth,
+    available: (document.querySelector('#view') || document.querySelector('main')).clientWidth,
+  }))
+  assert.ok(
+    sizes.document <= sizes.viewport + 1 && sizes.view <= sizes.available + 1,
+    `${label} has horizontal overflow: ${JSON.stringify(sizes)}`,
+  )
+}
+
+async function artifacts() {
+  if (!process.env.BROWSER_ARTIFACT_DIR) return
+  await mkdir(process.env.BROWSER_ARTIFACT_DIR, { recursive: true })
+  await Promise.allSettled(
+    pages
+      .filter(({ page }) => !page.isClosed())
+      .map(({ page, name }) =>
+        page.screenshot({ path: resolve(process.env.BROWSER_ARTIFACT_DIR, `${name}-failure.png`) }),
+      ),
+  )
+}
+
+async function solo(page) {
+  // Exercise the actual home keyboard navigation, rather than only clicking.
+  await page.keyboard.press('ArrowDown')
+  assert.match(await page.locator('.choice.active').innerText(), /multiplayer/i)
+  await page.keyboard.press('ArrowUp')
+  await page.keyboard.press('Enter')
+  await screen(page, 'setup')
+  await page.getByRole('button', { name: 'Time trial', exact: true }).click()
+  await page.getByRole('checkbox', { name: 'Moving gates' }).check()
+  await page.getByRole('button', { name: 'Fewer Laps', exact: true }).click({ clickCount: 2 })
+  assert.equal(await page.locator('#laps').innerText(), '1')
+  await page.getByRole('button', { name: 'Start race', exact: true }).click()
+  await screen(page, 'race')
+  await page.locator('#world').waitFor({ state: 'visible' })
+  await advanceRace(page)
+  await page.keyboard.press('KeyD')
+  await page.keyboard.press('Space')
+  await page.keyboard.press('Escape')
+  await page.getByRole('heading', { name: 'Paused', exact: true }).waitFor()
+  const pausedAt = await page.locator('#elapsed').innerText()
+  await delay(300)
+  assert.equal(await page.locator('#elapsed').innerText(), pausedAt, 'Solo clock must stop when paused')
+  await page.getByRole('button', { name: 'Resume', exact: true }).click()
+  await advanceRace(page, 'ArrowUp')
+  await pause(page).click()
+  await page.getByRole('button', { name: 'Restart race', exact: true }).click()
+  assert.equal(await page.locator('#speed').innerText(), '0', 'Restart clears velocity')
+  assert.equal(await page.locator('#elapsed').innerText(), '00:00.000', 'Restart resets the timer')
+  await pause(page).click()
+  await page.getByRole('button', { name: 'Race setup', exact: true }).click()
+  await screen(page, 'setup')
+  await page.getByRole('button', { name: 'Back', exact: true }).click()
+  await screen(page, 'home')
+  console.log('✓ Menu keyboard navigation, solo driving/HUD, pause/resume, restart and exit')
+}
+
+async function skin(page, url) {
+  await menu(page, 'Ship hangar').click()
+  await screen(page, 'hangar')
+  await page.getByRole('button', { name: 'Pulsar', exact: true }).click()
+  await page.getByRole('button', { name: 'Set color to #37b9ff', exact: true }).click()
+  await page.getByRole('button', { name: 'Set accent to #ed64cf', exact: true }).click()
+  await page.getByRole('button', { name: 'Chevron', exact: true }).click()
+  await page.getByRole('button', { name: 'Equip ship', exact: true }).click()
+  await boot(page, url)
+  await menu(page, 'Ship hangar').click()
+  assert.equal(
+    await page.getByRole('button', { name: 'Pulsar', exact: true }).getAttribute('aria-pressed'),
+    'true',
+  )
+  assert.equal(
+    await page.getByRole('button', { name: 'Chevron', exact: true }).getAttribute('aria-pressed'),
+    'true',
+  )
+  assert.equal(await page.locator('#color').inputValue(), '#37b9ff')
+  assert.equal(await page.locator('#accent').inputValue(), '#ed64cf')
+  await page.getByRole('button', { name: 'Back', exact: true }).click()
+  await screen(page, 'home')
+  console.log('✓ Equipped hull, paint, accent and livery survive a reload')
+}
+
+async function editor(page, url) {
+  await menu(page, 'Track editor').click()
+  await screen(page, 'editor')
+  await editorReady(page)
+  await page.getByLabel('Name', { exact: true }).fill('QA Orbit')
+  await page.getByLabel('Atmosphere', { exact: true }).selectOption('2')
+  await page.getByLabel('Laps', { exact: true }).selectOption('1')
+  const nodeX = page.getByRole('spinbutton', { name: 'Selected node X coordinate', exact: true })
+  await nodeX.fill(String(Number(await nodeX.inputValue()) + 80))
+  await action(page, 'add').click()
+  await editorReady(page)
+  await action(page, 'undo').click()
+  await editorReady(page)
+  await action(page, 'redo').click()
+  await editorReady(page)
+  await action(page, 'gate').click()
+  assert.equal(await action(page, 'gate').getAttribute('aria-pressed'), 'true')
+  await editorReady(page)
+  await action(page, 'save').click()
+  await action(page, 'back').click()
+  await screen(page, 'home')
+  await boot(page, url)
+  await menu(page, 'Track editor').click()
+  await page.getByLabel('My circuits', { exact: true }).selectOption({ label: 'QA Orbit' })
+  await editorReady(page)
+  assert.equal(await page.getByLabel('Name', { exact: true }).inputValue(), 'QA Orbit')
+  assert.equal(await page.getByLabel('Atmosphere', { exact: true }).inputValue(), '2')
+  assert.equal(await page.getByLabel('Laps', { exact: true }).inputValue(), '1')
+  const exported = await page.evaluate(() => JSON.parse(localStorage.getItem('spaceracers.v2.tracks')))
+  assert.equal(exported.find((t) => t.name === 'QA Orbit').gates.length, 1)
+  await action(page, 'test').click()
+  await screen(page, 'race')
+  await advanceRace(page)
+  await pause(page).click()
+  await page.getByRole('button', { name: 'Back to editor', exact: true }).click()
+  await screen(page, 'editor')
+  assert.equal(
+    await page.getByLabel('Name', { exact: true }).inputValue(),
+    'QA Orbit',
+    'Test return must preserve editor draft',
+  )
+  await page.getByLabel('Name', { exact: true }).fill('QA Orbit unsaved')
+  await page.keyboard.press('Escape')
+  await page.getByRole('dialog', { name: 'Unsaved changes', exact: true }).waitFor()
+  await page.getByRole('button', { name: 'Keep editing', exact: true }).click()
+  await action(page, 'undo').click()
+  await action(page, 'back').click()
+  await screen(page, 'home')
+  console.log('✓ Track editing, undo/redo, saving/reloading, test drive and unsaved changes')
+}
+
+async function rooms(url) {
+  const hostContext = await browser.newContext({ viewport: { width: 1280, height: 800 } })
+  const guestContext = await browser.newContext({ viewport: { width: 1280, height: 800 } })
+  try {
+    const host = watch(await hostContext.newPage(), 'host')
+    const guest = watch(await guestContext.newPage(), 'guest')
+    await Promise.all([boot(host, url), boot(guest, url)])
+    await menu(host, 'Multiplayer').click()
+    await host.getByLabel('Pilot name', { exact: true }).fill('QA Host')
+    await host.getByRole('button', { name: 'Create room', exact: true }).click()
+    await screen(host, 'setup')
+    await host.getByRole('combobox', { name: 'Circuit', exact: true }).selectOption({ label: 'Solstice Run' })
+    await host.getByRole('button', { name: 'Fewer Laps', exact: true }).click({ clickCount: 2 })
+    assert.equal(await host.locator('#laps').innerText(), '1')
+    assert.equal(await host.locator('#bots').innerText(), '0')
+    const hostSocketOpened = host.waitForEvent('websocket')
+    await host.getByRole('button', { name: 'Create room', exact: true }).click()
+    const hostSocket = await hostSocketOpened
+    await screen(host, 'lobby')
+    const code = (await host.locator('.room-code').innerText()).trim()
+    assert.match(code, /^[A-Z0-9]{6}$/)
+    await menu(guest, 'Multiplayer').click()
+    await guest.getByLabel('Pilot name', { exact: true }).fill('QA Guest')
+    await guest.getByRole('textbox', { name: 'Room code', exact: true }).fill(code)
+    const socketOpened = guest.waitForEvent('websocket')
+    await guest.getByRole('button', { name: 'Join', exact: true }).click()
+    const guestSocket = await socketOpened
+    await screen(guest, 'lobby')
+    await host.locator('.grid-entry').filter({ hasText: 'QA Guest' }).waitFor()
+    await guest.locator('.grid-entry').filter({ hasText: 'QA Host' }).waitFor()
+    const times = await finishRace(host, guest, hostSocket, guestSocket)
+    await guest.getByText('Waiting for the host to reopen the lobby.').waitFor()
+    await host.getByRole('button', { name: 'Open rematch lobby', exact: true }).click()
+    await Promise.all(
+      [host, guest].map(async (page) => {
+        await screen(page, 'lobby')
+        assert.equal((await page.locator('.room-code').innerText()).trim(), code)
+        assert.equal(await page.locator('.grid-entry').count(), 2)
+        const grid = await page.locator('.grid-entry').allTextContents()
+        assert.match(grid[0], /QA Host/)
+        assert.match(grid[1], /QA Guest/)
+      }),
+    )
+    console.log(
+      `✓ Both browsers finish ${code} (${times.join('s, ')}s), agree on standings and reopen the same lobby`,
+    )
+
+    await host.getByRole('button', { name: 'Start race', exact: true }).click()
+    await Promise.all([screen(host, 'race'), screen(guest, 'race')])
+    await Promise.all([advanceRace(host), advanceRace(guest)])
+    const hostMigrated = guestSocket.waitForEvent('framereceived', {
+      timeout,
+      predicate: (event) => {
+        try {
+          const message = JSON.parse(event.payload)
+          return (
+            message.type === 'lobby' &&
+            message.host === message.you &&
+            message.players.some((player) => player.name === 'QA Host' && !player.connected)
+          )
+        } catch {
+          return false
+        }
+      },
+    })
+    await hostContext.close()
+    await hostMigrated
+    const before = await guest.locator('#elapsed').innerText()
+    await guest.waitForFunction(
+      (previous) => document.querySelector('#elapsed')?.textContent !== previous,
+      before,
+    )
+    await screen(guest, 'race')
+    await pause(guest).click()
+    await guest.getByRole('button', { name: 'Leave room', exact: true }).click()
+    await screen(guest, 'online')
+    await guest.getByRole('heading', { name: 'Multiplayer', exact: true }).waitFor()
+    console.log('✓ Rematch starts, guest takes over after host disconnect and leaves cleanly')
+  } catch (error) {
+    await artifacts()
+    throw error
+  } finally {
+    await Promise.allSettled([hostContext.close(), guestContext.close()])
+  }
+}
+
+async function mobile(url) {
+  const context = await browser.newContext({
+    viewport: { width: 390, height: 844 },
+    isMobile: true,
+    hasTouch: true,
+    deviceScaleFactor: 1,
+  })
+  try {
+    const page = watch(await context.newPage(), 'mobile')
+    await boot(page, url)
+    await noOverflow(page, 'Mobile home')
+    await menu(page, 'Ship hangar').click()
+    await noOverflow(page, 'Mobile hangar')
+    await page.getByRole('button', { name: 'Back', exact: true }).click()
+    await menu(page, 'Track editor').click()
+    await editorReady(page)
+    await noOverflow(page, 'Mobile editor')
+    await action(page, 'save').scrollIntoViewIfNeeded()
+    assert.ok(await action(page, 'save').isVisible(), 'Mobile editor save control must be reachable')
+    await action(page, 'back').click()
+    await menu(page, 'Quick race').click()
+    await page.getByRole('button', { name: 'Time trial', exact: true }).click()
+    await noOverflow(page, 'Mobile setup')
+    await page.getByRole('button', { name: 'Start race', exact: true }).click()
+    await screen(page, 'race')
+    await noOverflow(page, 'Mobile race')
+    const thrust = page.getByRole('button', { name: 'Thrust', exact: true })
+    await thrust.waitFor({ state: 'visible' })
+    const box = await thrust.boundingBox()
+    assert.ok(box && box.width >= 40 && box.height >= 40, 'Thrust needs a usable touch target')
+    const touch = await context.newCDPSession(page)
+    try {
+      await touch.send('Input.dispatchTouchEvent', {
+        type: 'touchStart',
+        touchPoints: [{ x: box.x + box.width / 2, y: box.y + box.height / 2, id: 1 }],
+      })
+      await page.waitForFunction(() => Number(document.querySelector('#speed')?.textContent) > 35)
+      assert.ok(
+        await thrust.evaluate((button) => button.classList.contains('held')),
+        'Native touch must hold thrust',
+      )
+    } finally {
+      await touch.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] })
+      await touch.detach()
+    }
+    await page.waitForFunction(() => !document.querySelector('.touch-controls .held'))
+    await pause(page).click()
+    await page.getByRole('button', { name: 'Race setup', exact: true }).click()
+    await screen(page, 'setup')
+    console.log('✓ Mobile home/hangar/editor/setup/race fit the viewport; native touch thrust works')
+  } finally {
+    await context.close()
+  }
+}
+
+async function league(url) {
+  const leagueURL = new URL('league/#season', url).href
+  const context = await browser.newContext({
+    viewport: { width: 1440, height: 1000 },
+    reducedMotion: 'no-preference',
+  })
+  const mobileContext = await browser.newContext({
+    viewport: { width: 390, height: 844 },
+    isMobile: true,
+    hasTouch: true,
+    reducedMotion: 'no-preference',
+  })
+  try {
+    const page = watch(await context.newPage(), 'league')
+    await page.goto(leagueURL, { waitUntil: 'networkidle' })
+    await page.getByRole('heading', { name: 'Standings', exact: true }).waitFor()
+    const ranking = await page.locator('.rank[href]').evaluateAll((rows) =>
+      rows.map((row) => ({
+        team: row.querySelector('.name b').textContent,
+        points: Number(row.querySelector('strong').textContent),
+        href: row.getAttribute('href'),
+      })),
+    )
+    assert.ok(ranking.length >= 2, 'Season must have competing teams')
+    assert.equal(
+      new Set(ranking.map((team) => team.href)).size,
+      ranking.length,
+      'Every ranking row opens a distinct team',
+    )
+    ranking.forEach((team, i) => {
+      assert.ok(
+        Number.isInteger(team.points) && team.points >= 0,
+        'Season points must be nonnegative integers',
+      )
+      if (i) assert.ok(ranking[i - 1].points >= team.points, 'Standings must sort by descending points')
+    })
+    await page.locator('.match-list .versus').first().click()
+    await page.getByRole('button', { name: 'Pause', exact: true }).waitFor()
+    await page.waitForFunction(
+      () => document.querySelector('.transport #position')?.textContent !== '00:00.000',
+    )
+    await page.getByRole('button', { name: 'Pause', exact: true }).click()
+    const pausedAt = await page.locator('.transport #position').innerText()
+    await delay(250)
+    assert.equal(
+      await page.locator('.transport #position').innerText(),
+      pausedAt,
+      'Paused replay must stop advancing',
+    )
+    const slider = page.getByRole('slider', { name: 'Replay position', exact: true })
+    await slider.focus()
+    await slider.press('End')
+    assert.equal(
+      await slider.inputValue(),
+      await slider.getAttribute('max'),
+      'Keyboard scrubbing reaches the final frame',
+    )
+    await page.locator('#finish-mark').waitFor({ state: 'visible' })
+    await slider.press('Home')
+    assert.equal(await slider.inputValue(), '0')
+    await slider.press('PageUp')
+    assert.ok(Number(await slider.inputValue()) > 0, 'Keyboard scrubbing selects an intermediate frame')
+    await page.getByRole('button', { name: 'Chase', exact: true }).click()
+    assert.ok(
+      await page.locator('[data-view="follow"]').evaluate((button) => button.classList.contains('chosen')),
+    )
+    const craft = page.locator('.vehicle[data-slot="3"]')
+    const craftName = await craft.locator('span').innerText()
+    await craft.click()
+    assert.equal(await craft.getAttribute('aria-pressed'), 'true', 'Selecting a ship updates replay focus')
+    assert.ok((await page.locator('#focus').innerText()).toLowerCase().includes(craftName.toLowerCase()))
+    for (const id of ['pace', 'lane', 'boost', 'decision'])
+      assert.ok((await page.locator(`#${id}`).innerText()).trim(), `${id} telemetry must be populated`)
+    await page.getByRole('combobox', { name: 'Playback speed', exact: true }).selectOption('2')
+    await page.getByRole('button', { name: 'Play', exact: true }).click()
+    await page.waitForFunction(
+      (previous) => document.querySelector('.transport #position')?.textContent !== previous,
+      await page.locator('.transport #position').innerText(),
+    )
+    await page.getByRole('button', { name: 'Pause', exact: true }).click()
+
+    const initialCourse = await page.locator('.race-picker h2').innerText()
+    await page.locator('.race-picker .heat-links a').nth(1).click()
+    await page.waitForURL(/#race\/[^/]+\/[^/]+\/1$/)
+    await replayReady(page)
+    assert.match(await page.locator('.race-picker .heat-links .chosen').innerText(), /heat 2/i)
+    assert.equal(
+      await page.locator('.race-picker h2').innerText(),
+      initialCourse,
+      'The second grid order uses the same circuit',
+    )
+    await page.getByRole('link', { name: 'Next heat', exact: true }).click()
+    await page.waitForURL(/#race\/[^/]+\/[^/]+\/2$/)
+    await replayReady(page)
+    assert.notEqual(
+      await page.locator('.race-picker h2').innerText(),
+      initialCourse,
+      'Next heat advances to the next circuit',
+    )
+    const finalCourse = page.locator('.course-heat').last()
+    const finalCourseName = (await finalCourse.locator('b').textContent()).trim()
+    await finalCourse.locator('.heat-links a').last().click()
+    await page.waitForFunction(
+      (expected) => document.querySelector('.race-picker h2')?.textContent.trim() === expected,
+      finalCourseName,
+    )
+    await page.locator('.policy-pair a').first().click()
+    await page.getByRole('heading', { name: 'Ship orders', exact: true }).waitFor()
+    assert.equal(await page.locator('.copy-page details').count(), 3)
+    assert.ok((await page.locator('.copy-page details').first().getAttribute('open')) !== null)
+    await page.locator('.copy-page details').nth(1).locator('summary').click()
+    assert.ok((await page.locator('.copy-page details').nth(1).getAttribute('open')) !== null)
+    assert.ok(
+      (await page.locator('.copy-page .lead').innerText()).length > 10,
+      'Team strategy must be readable',
+    )
+    assert.match(
+      await page.getByRole('link', { name: 'Team JSON', exact: true }).getAttribute('href'),
+      /\.json$/,
+    )
+
+    await page.locator('.bar nav').getByRole('link', { name: 'Race lab', exact: true }).click()
+    await page.getByRole('heading', { name: 'Run a duel', exact: true }).waitFor()
+    const policy = {
+      name: 'Browser QA Squad',
+      strategy: 'A local file entry that holds its line and eases off for curves.',
+      ships: [-0.2, 0, 0.2].map((lane) => ({
+        pace: 0.85,
+        lane,
+        boost: false,
+        rules: [{ if: ['curve', '>', 0.4], set: { pace: 0.7 } }],
+      })),
+    }
+    await page.locator('#duel select[name="team0"]').selectOption('file')
+    await page.locator('#duel input[name="file0"]').setInputFiles({
+      name: 'browser-qa.json',
+      mimeType: 'application/json',
+      buffer: Buffer.from(JSON.stringify(policy)),
+    })
+    await page.getByRole('button', { name: 'Run two heats', exact: true }).click()
+    await page.waitForURL(/#practice\/0$/)
+    await page.getByRole('button', { name: 'Pause', exact: true }).waitFor()
+    assert.ok(
+      (await page.locator('.series').innerText()).toLowerCase().includes(policy.name.toLowerCase()),
+      'Local strategy enters the practice duel',
+    )
+    await page.locator('.practice-note').waitFor()
+    await page.locator('.race-picker .heat-links a').nth(1).click()
+    await page.waitForURL(/#practice\/1$/)
+    await replayReady(page)
+    assert.match(await page.locator('.race-picker .heat-links .chosen').innerText(), /heat 2/i)
+    await page.locator('.bar nav').getByRole('link', { name: 'Race lab', exact: true }).click()
+    await page.locator('#duel select[name="team0"]').selectOption('file')
+    await page
+      .locator('#duel input[name="file0"]')
+      .setInputFiles({ name: 'invalid.json', mimeType: 'application/json', buffer: Buffer.from('{}') })
+    await page.getByRole('button', { name: 'Run two heats', exact: true }).click()
+    await page.locator('#duel [role="alert"]').waitFor({ state: 'visible' })
+    assert.ok(
+      (await page.locator('#duel [role="alert"]').innerText()).trim(),
+      'Invalid local policies show an inline error',
+    )
+    await page.locator('.bar nav').getByRole('link', { name: 'Circuits', exact: true }).click()
+    await page.getByRole('heading', { name: 'Standings', exact: true }).waitFor()
+    assert.deepEqual(
+      await page
+        .locator('.rank[href] strong')
+        .evaluateAll((nodes) => nodes.map((node) => Number(node.textContent))),
+      ranking.map((team) => team.points),
+      'Practice must leave season rankings unchanged',
+    )
+    console.log(
+      '✓ League ranking, replay/pause/scrub/Chase, telemetry, heat/circuit navigation, team strategy and local-file practice',
+    )
+
+    const small = watch(await mobileContext.newPage(), 'league-mobile')
+    await small.goto(leagueURL, { waitUntil: 'networkidle' })
+    await small.getByRole('heading', { name: 'Standings', exact: true }).waitFor()
+    for (const width of [320, 390]) {
+      await small.setViewportSize({ width, height: 844 })
+      await noOverflow(small, `League standings at ${width}px`)
+    }
+    await small.locator('.match-list .versus').first().click()
+    await small.getByRole('button', { name: 'Pause', exact: true }).click()
+    await noOverflow(small, 'Mobile league replay')
+    await small.getByRole('button', { name: 'Chase', exact: true }).click()
+    await small.locator('.policy-pair a').first().click()
+    await small.getByRole('heading', { name: 'Ship orders', exact: true }).waitFor()
+    await noOverflow(small, 'Mobile team strategy')
+    await small.locator('.bar nav').getByRole('link', { name: 'Race lab', exact: true }).click()
+    await small.getByRole('heading', { name: 'Run a duel', exact: true }).waitFor()
+    await noOverflow(small, 'Mobile race lab')
+    console.log('✓ League standings, replay, team strategy and Race lab fit mobile viewports')
+  } catch (error) {
+    await artifacts()
+    throw error
+  } finally {
+    await Promise.allSettled([context.close(), mobileContext.close()])
+  }
+}
+
+async function classic(page) {
+  await menu(page, 'Quick race').click()
+  await page.getByRole('button', { name: 'Classic', exact: true }).click()
+  await page.getByRole('combobox', { name: 'Circuit', exact: true }).selectOption({ label: 'Starmap' })
+  await page.getByRole('button', { name: 'Start race', exact: true }).click()
+  await screen(page, 'classic')
+  await page.waitForFunction(() => document.querySelector('[data-classic="reset"]')?.disabled === false)
+  await page.keyboard.down('KeyW')
+  try {
+    await page.waitForFunction(
+      () => document.querySelector('[data-classic="time"]')?.textContent !== '00:00.000',
+    )
+  } finally {
+    await page.keyboard.up('KeyW')
+  }
+  await page.getByRole('button', { name: 'Restart trial', exact: true }).click()
+  assert.equal(await page.locator('[data-classic="time"]').innerText(), '00:00.000')
+  await page.keyboard.press('Escape')
+  await screen(page, 'setup')
+  await page.getByRole('button', { name: 'Back', exact: true }).click()
+  await screen(page, 'home')
+  console.log('✓ Classic Starmap loads, responds to thrust, restarts and returns to setup')
+}
+
+try {
+  assert.ok(
+    ['all', 'game', 'league', 'finish', 'arena', 'cup'].includes(scope),
+    'BROWSER_SCOPE must be all, game, league, finish, arena or cup',
+  )
+  const url = await serverURL()
+  await waitForServer(url)
+  browser = await chromium.launch({
+    headless: true,
+    ...(process.env.CHROME_CHANNEL ? { channel: process.env.CHROME_CHANNEL } : {}),
+  })
+  if (scope === 'all' || scope === 'game') {
+    const context = await browser.newContext({ viewport: { width: 1440, height: 1000 } })
+    const page = watch(await context.newPage(), 'solo')
+    await boot(page, url)
+    await solo(page)
+    await skin(page, url)
+    await editor(page, url)
+    await classic(page)
+    await context.close()
+    await rooms(url)
+    await mobile(url)
+  }
+  if (scope === 'finish') await rooms(url)
+  if (scope === 'all' || scope === 'arena') await arenaPlay(browser, url)
+  if (scope === 'all' || scope === 'league') await league(url)
+  if (scope === 'all' || scope === 'cup') {
+    const { cup } = await import('./cup.mjs')
+    await cup(browser, url)
+  }
+  assert.deepEqual(issues, [], 'Browser console/page errors')
+  console.log('All game browser smoke tests passed.')
+} catch (error) {
+  await artifacts()
+  if (issues.length) console.error(issues.join('\n'))
+  console.error(error)
+  process.exitCode = 1
+} finally {
+  await browser?.close()
+  if (server && server.exitCode === null && server.signalCode === null) {
+    server.kill('SIGTERM')
+    await Promise.race([new Promise((accept) => server.once('exit', accept)), delay(3000)])
+    if (server.exitCode === null && server.signalCode === null) server.kill('SIGKILL')
+  }
+}

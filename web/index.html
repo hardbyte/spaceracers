@@ -1,0 +1,38 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+    <meta name="theme-color" content="#061029" />
+    <meta
+      name="description"
+      content="Race on orbital circuits, challenge friends, paint your ship and build your own tracks."
+    />
+    <title>Space Racers</title>
+    <link rel="icon" href="art/mark.svg" />
+    <link rel="preload" href="art/solstice.png" as="image" />
+    <link
+      rel="preload"
+      href="fonts/barlow-condensed-latin-800-italic.woff2"
+      as="font"
+      type="font/woff2"
+      crossorigin
+    />
+    <link rel="stylesheet" href="style.css" />
+    <link rel="stylesheet" href="race.css" />
+    <link rel="stylesheet" href="editor.css" />
+    <link rel="stylesheet" href="classic.css" />
+    <link rel="stylesheet" href="arena/play.css" />
+    <link rel="stylesheet" href="arena/editor.css" />
+  </head>
+  <body>
+    <div id="art" aria-hidden="true"></div>
+    <main id="view">
+      <div class="boot"><img src="art/wordmark.svg" alt="Space Racers" /><span>Starting engines…</span></div>
+      <noscript>Enable JavaScript to play Space Racers.</noscript>
+    </main>
+    <dialog id="modal" aria-labelledby="dialog-title"></dialog>
+    <div id="toast" role="status"></div>
+    <script type="module" src="app.js"></script>
+  </body>
+</html>

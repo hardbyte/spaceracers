@@ -1,0 +1,378 @@
+/**
+ * Reusable real-browser Salvage Cup regression. The caller owns the browser/server.
+ *   import { cup } from './tests/cup.mjs'
+ *   await cup(browser, 'http://127.0.0.1:5173/')
+ * Requires built WASM, the local Salvage CLI and Playwright. Uses isolated profiles
+ * and a temporary CLI recording; no repository data or season results are changed.
+ */
+import assert from 'node:assert/strict'
+import { execFile } from 'node:child_process'
+import { mkdtemp, readFile, rm } from 'node:fs/promises'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { fileURLToPath } from 'node:url'
+import { promisify } from 'node:util'
+import { setTimeout as delay } from 'node:timers/promises'
+
+const execute = promisify(execFile)
+const repo = fileURLToPath(new URL('..', import.meta.url))
+const numbers = (text) => (text.match(/\d+/g) || []).map(Number)
+const button = (page, name) => page.getByRole('button', { name, exact: true })
+const nav = (page, name) => page.locator('.bar nav').getByRole('link', { name, exact: true })
+
+async function ready(page) {
+  await page.waitForFunction(
+    () =>
+      document.querySelector('.race-picker .heat-links a.chosen')?.hash === location.hash &&
+      Boolean(document.querySelector('#replay canvas')),
+  )
+}
+
+async function pause(page) {
+  const control = button(page, 'Pause')
+  if (await control.count()) await control.click()
+}
+
+async function noOverflow(page, label) {
+  const sizes = await page.evaluate(() => ({
+    viewport: innerWidth,
+    document: document.documentElement.scrollWidth,
+    content: document.querySelector('main').scrollWidth,
+    available: document.querySelector('main').clientWidth,
+  }))
+  assert.ok(
+    sizes.document <= sizes.viewport + 1 && sizes.content <= sizes.available + 1,
+    `${label}: ${JSON.stringify(sizes)}`,
+  )
+}
+
+async function watch(context, label, errors) {
+  const page = await context.newPage()
+  page.setDefaultTimeout(25_000)
+  page.on('pageerror', (error) => errors.push(`${label}: ${error.message}`))
+  page.on('console', (event) => {
+    if (event.type() === 'error') errors.push(`${label}: ${event.text()}`)
+  })
+  return page
+}
+
+function roundScores(round) {
+  return [round.scores[round.swap], round.scores[1 - round.swap]]
+}
+
+async function finalScores(page, round) {
+  const slider = page.getByRole('slider', { name: 'Replay position', exact: true })
+  await slider.focus()
+  await slider.press('End')
+  await page.locator('#finish-mark').waitFor({ state: 'visible' })
+  assert.deepEqual(
+    await page
+      .locator('.cup-live [data-bank]')
+      .evaluateAll((elements) => elements.map((el) => Number(el.textContent))),
+    roundScores(round),
+    'Final replay scores follow the displayed captains after a base swap',
+  )
+  const trace = page.getByRole('slider', { name: 'Seek on score chart', exact: true })
+  assert.equal(
+    await trace.inputValue(),
+    await slider.inputValue(),
+    'Transport and score chart share a playhead',
+  )
+  assert.equal(await page.locator('.trace .needle').evaluate((node) => node.style.left), '100%')
+  const paths = await page
+    .locator('.trace svg path')
+    .evaluateAll((elements) =>
+      elements.map((el) => ({ path: el.getAttribute('d'), color: el.getAttribute('stroke') })),
+    )
+  assert.equal(paths.length, 2, 'Each physical side has a score trace')
+  const top = Math.max(10, Math.ceil(Math.max(...round.scores) / 10) * 10)
+  paths.forEach(({ path }, side) => {
+    const vertical = [...path.matchAll(/V(-?[\d.]+)/g)].at(-1)
+    const finalY = vertical ? Number(vertical[1]) : 120
+    assert.ok(
+      Math.abs(finalY - 120 * (1 - round.scores[side] / top)) < 0.02,
+      'Score trace ends at its recorded banked score',
+    )
+  })
+  return paths
+}
+
+async function standings(page, data) {
+  await page.getByRole('heading', { name: 'Standings', exact: true }).waitFor()
+  const rows = await page.locator('.cup-table a.rank').evaluateAll((elements) =>
+    elements.map((row) => ({
+      id: row.hash.split('/')[1],
+      points: Number(row.querySelector('strong').textContent),
+      record: row.querySelector('.record').textContent,
+      color: row.style.getPropertyValue('--team'),
+    })),
+  )
+  assert.ok(rows.length >= 2)
+  for (const [index, row] of rows.entries()) {
+    let points = 0,
+      wins = 0,
+      draws = 0,
+      losses = 0
+    for (const match of data.matches.filter((match) => match.teams.includes(row.id))) {
+      const captain = match.teams.indexOf(row.id)
+      points += match.score[captain]
+      for (const round of match.rounds) {
+        const delta = roundScores(round)[captain] - roundScores(round)[1 - captain]
+        if (delta > 0) wins++
+        else if (delta < 0) losses++
+        else draws++
+      }
+    }
+    assert.equal(row.points, points, `Standings total for ${row.id}`)
+    assert.deepEqual(numbers(row.record), [wins, draws, losses], `Round record for ${row.id}`)
+    if (index) assert.ok(rows[index - 1].points >= row.points, 'Cup standings sort by banked points')
+  }
+  return rows
+}
+
+async function circuitTrace(page) {
+  await nav(page, 'Circuits').click()
+  await page.getByRole('heading', { name: 'Head to head', exact: true }).waitFor()
+  await page.locator('.match-list .versus').first().click()
+  await ready(page)
+  await pause(page)
+  const chart = page.getByRole('slider', { name: 'Seek on race trace', exact: true })
+  assert.equal(await page.locator('.trace svg polyline').count(), 6)
+  await button(page, 'Speed').click()
+  assert.equal(await button(page, 'Speed').getAttribute('aria-pressed'), 'true')
+  assert.match(await page.locator('.trace-head output').textContent(), /m\/s$/)
+  const box = await chart.boundingBox()
+  assert.ok(box)
+  await chart.click({ position: { x: box.width * 0.55, y: box.height * 0.5 } })
+  const tick = Number(await chart.inputValue()),
+    limit = Number(await chart.getAttribute('max'))
+  assert.ok(tick > 0 && tick < limit, 'Clicking the metric chart seeks to an intermediate frame')
+  assert.equal(
+    await page.getByRole('slider', { name: 'Replay position', exact: true }).inputValue(),
+    String(tick),
+  )
+  await button(page, 'Energy').click()
+  assert.match(await page.locator('.trace-head output').textContent(), /%$/)
+  await button(page, 'Position').click()
+  assert.match(await page.locator('.trace-head output').textContent(), /P[1-6]$/)
+  assert.equal(await page.locator('.trace svg polyline.selected').count(), 1)
+  console.log('✓ Circuit metric chart switches position/speed/energy and pointer seeking updates the replay.')
+}
+
+export async function cup(browser, url) {
+  const context = await browser.newContext({
+    viewport: { width: 1440, height: 1000 },
+    reducedMotion: 'no-preference',
+  })
+  const mobileContext = await browser.newContext({
+    viewport: { width: 390, height: 844 },
+    isMobile: true,
+    hasTouch: true,
+    reducedMotion: 'reduce',
+  })
+  const directory = await mkdtemp(join(tmpdir(), 'spaceracers-cup-browser-'))
+  const errors = []
+  try {
+    const page = await watch(context, 'cup', errors)
+    const leagueURL = new URL('league/', url).href
+    await page.goto(leagueURL, { waitUntil: 'networkidle' })
+    const response = await page.request.get(new URL('arena/results.json', url).href)
+    assert.ok(response.ok(), 'The recorded cup results are available')
+    const data = await response.json()
+    const rows = await standings(page, data)
+    const maps = await page.evaluate(async () => {
+      const { arenas } = await import(new URL('../arena/maps.js', location.href).href)
+      return arenas.map(({ name, seconds }) => ({ name, seconds }))
+    })
+    const matchLink = page.locator('.match-list .versus').first()
+    const href = await matchLink.getAttribute('href')
+    const [, a, b] = href.split('/')
+    const match = data.matches.find((match) => match.teams[0] === a && match.teams[1] === b)
+    assert.ok(match)
+    await matchLink.click()
+    await ready(page)
+    assert.deepEqual(numbers(await page.locator('.series-score strong').textContent()), match.score)
+    for (const round of match.rounds.slice(0, 2)) {
+      if (round.swap) {
+        await page.locator('.race-picker .heat-links a').nth(1).click()
+        await ready(page)
+      }
+      await pause(page)
+      const paths = await finalScores(page, round)
+      assert.deepEqual(
+        paths.map((path) => path.color.toLowerCase()),
+        [
+          rows.find((row) => row.id === match.teams[round.swap]).color,
+          rows.find((row) => row.id === match.teams[1 - round.swap]).color,
+        ].map((color) => color.toLowerCase()),
+        'Chart colors follow physical sides in both starting orders',
+      )
+      assert.equal((await page.locator('.race-picker h2').textContent()).trim(), maps[round.arena].name)
+    }
+    for (let arena = 0; arena < maps.length; arena++) {
+      const pair = match.rounds.filter((round) => round.arena === arena)
+      const expected = [0, 1].map((team) => pair.reduce((sum, round) => sum + roundScores(round)[team], 0))
+      const row = page.locator('.course-heat').nth(arena)
+      assert.deepEqual(
+        await row
+          .locator('.score-bars>span')
+          .evaluateAll((elements) => elements.map((el) => Number(el.textContent))),
+        expected,
+      )
+      for (const round of pair)
+        assert.deepEqual(
+          numbers(await row.locator('.heat-links a').nth(round.swap).textContent()),
+          roundScores(round),
+        )
+    }
+    const chart = page.getByRole('slider', { name: 'Seek on score chart', exact: true })
+    await chart.focus()
+    await chart.press('Home')
+    await chart.press('PageUp')
+    assert.ok(Number(await chart.inputValue()) > 0)
+    await page.locator('.scoring-log summary').click()
+    const delivery = page.locator('.scoring-log [data-event]').first()
+    await delivery.waitFor()
+    const scorer = (await delivery.locator('b').textContent()).trim()
+    await delivery.click()
+    assert.equal(await button(page, 'Follow').getAttribute('aria-pressed'), 'true')
+    assert.ok(
+      (await page.locator('#focus').textContent()).includes(scorer),
+      'Delivery highlight follows the scoring ship',
+    )
+    assert.equal(await page.getByRole('combobox', { name: 'Playback speed', exact: true }).inputValue(), '1')
+    await button(page, 'Pause').click()
+    const paused = await page.locator('.transport #position').textContent()
+    await delay(160)
+    assert.equal(await page.locator('.transport #position').textContent(), paused)
+    await page.getByRole('link', { name: 'Next round', exact: true }).click()
+    await ready(page)
+    assert.equal(
+      (await page.locator('.race-picker h2').textContent()).trim(),
+      maps[match.rounds[2].arena].name,
+    )
+    await page.locator('.course-heat').last().locator('.heat-links a').first().click()
+    await ready(page)
+    assert.equal((await page.locator('.race-picker h2').textContent()).trim(), maps.at(-1).name)
+    await page.locator('.policy-pair a').first().click()
+    await page.getByRole('link', { name: 'Controller source', exact: true }).waitFor()
+    const sourceURL = await page
+      .getByRole('link', { name: 'Controller source', exact: true })
+      .getAttribute('href')
+    const source = await page.request.get(new URL(sourceURL, page.url()).href)
+    assert.ok(source.ok(), 'The captain controller source link resolves')
+    assert.match(await source.text(), /export\s+(?:function|const)\s+command/)
+    assert.ok((await page.locator('.copy-page .lead').textContent()).trim())
+    assert.equal(await page.locator('.cup-results>div').count(), maps.length)
+    await page.getByRole('link', { name: 'Circuit strategy', exact: true }).click()
+    await page.getByRole('heading', { name: 'Ship orders', exact: true }).waitFor()
+    console.log(
+      '✓ Cup standings, both swapped replay scores, score traces, deliveries, round/arena navigation and controller links.',
+    )
+
+    await nav(page, 'Salvage').click()
+    await page.locator('a[href="#arena-lab"]').filter({ hasText: 'Try a matchup' }).click()
+    await page.getByRole('heading', { name: 'Play a series', exact: true }).waitFor()
+    await page.locator('#field-duel select[name="side1"]').selectOption(match.teams[0])
+    await button(page, 'Run two rounds').click()
+    await page.locator('#field-duel [role="alert"]').waitFor()
+    await page.locator('#field-duel select[name="side0"]').selectOption(match.teams[0])
+    await page.locator('#field-duel select[name="side1"]').selectOption(match.teams[1])
+    await button(page, 'Run two rounds').click()
+    await ready(page)
+    assert.match(page.url(), /#scrimmage\/0$/)
+    await page.locator('.practice-note').waitFor()
+    await page.locator('.race-picker .heat-links a').nth(1).click()
+    await ready(page)
+    assert.match(page.url(), /#scrimmage\/1$/)
+
+    const path = join(directory, 'salvage.json')
+    const { stdout } = await execute(
+      process.execPath,
+      [
+        'scripts/salvage.mjs',
+        '--map',
+        '1',
+        '--timeout',
+        '1500',
+        '--output',
+        path,
+        '["./examples/salvage-coach.mjs"]',
+        'astra',
+      ],
+      { cwd: repo, timeout: 30_000, maxBuffer: 1024 * 1024 },
+    )
+    const summary = JSON.parse(stdout)
+    const recording = JSON.parse(await readFile(path, 'utf8'))
+    assert.equal(recording.mode, 'salvage')
+    await nav(page, 'Race lab').click()
+    await page.locator('#load-field input[type=file]').setInputFiles(path)
+    await button(page, 'Load recording').click()
+    await ready(page)
+    assert.match(page.url(), /#scrimmage\/0$/)
+    assert.deepEqual(numbers(await page.locator('.series-score strong').textContent()), summary.scores)
+    for (const round of recording.rounds) {
+      if (round.swap) {
+        await page.locator('.race-picker .heat-links a').nth(1).click()
+        await ready(page)
+      }
+      await finalScores(page, round)
+    }
+    for (const payload of [
+      '{',
+      JSON.stringify({
+        ...recording,
+        rounds: recording.rounds.map((round, index) =>
+          index ? round : { ...round, scores: [round.scores[0] + 1, round.scores[1]] },
+        ),
+      }),
+    ]) {
+      await nav(page, 'Race lab').click()
+      await page
+        .locator('#load-field input[type=file]')
+        .setInputFiles({ name: 'invalid.json', mimeType: 'application/json', buffer: Buffer.from(payload) })
+      await button(page, 'Load recording').click()
+      await page.locator('#load-field [role="alert"]').waitFor()
+      assert.ok(
+        (await page.locator('#load-field [role="alert"]').textContent()).trim(),
+        'Invalid or tampered recordings show an inline error',
+      )
+      assert.ok(await button(page, 'Load recording').isEnabled(), 'A failed import can be retried')
+    }
+    await nav(page, 'Salvage').click()
+    assert.deepEqual(await standings(page, data), rows, 'Local series never change the cup standings')
+    console.log(
+      '✓ Local Cup practice, actual local-pilot CLI recording imports, swapped scores, and invalid/tampered transcript errors.',
+    )
+    await circuitTrace(page)
+
+    const small = await watch(mobileContext, 'cup-mobile', errors)
+    await small.goto(leagueURL, { waitUntil: 'networkidle' })
+    await small.getByRole('heading', { name: 'Standings', exact: true }).waitFor()
+    for (const width of [320, 390]) {
+      await small.setViewportSize({ width, height: 844 })
+      await noOverflow(small, `Cup standings at ${width}px`)
+    }
+    await small.locator('.match-list .versus').first().click()
+    await ready(small)
+    await finalScores(small, match.rounds[0])
+    await noOverflow(small, 'Mobile Cup replay')
+    await small.locator('.scoring-log summary').click()
+    await noOverflow(small, 'Mobile deliveries')
+    await small.locator('.policy-pair a').first().click()
+    await small.getByRole('link', { name: 'Controller source', exact: true }).waitFor()
+    await noOverflow(small, 'Mobile captain')
+    await nav(small, 'Race lab').click()
+    await small.getByRole('heading', { name: 'Play a series', exact: true }).waitFor()
+    await noOverflow(small, 'Mobile Salvage lab')
+    await small.locator('#load-field input[type=file]').setInputFiles(path)
+    await noOverflow(small, 'Mobile recording file input')
+    assert.deepEqual(errors, [], 'Browser errors while watching or practicing Salvage Cup')
+    console.log(
+      '✓ Cup standings, replays, deliveries, captains and recording imports fit narrow mobile layouts.',
+    )
+  } finally {
+    await Promise.allSettled([context.close(), mobileContext.close()])
+    await rm(directory, { recursive: true, force: true })
+  }
+}

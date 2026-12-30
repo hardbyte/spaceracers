@@ -1,0 +1,334 @@
+{
+  "name": "Periapsis",
+  "strategy": "Three staggered racing lines converge on inside apexes and central boost pads. Full-throttle straights, curvature-managed boost and late-race energy deployment.",
+  "ships": [
+    {
+      "pace": 1,
+      "lane": 0.06,
+      "boost": true,
+      "rules": [
+        {
+          "if": [
+            "bend250",
+            ">",
+            0.18
+          ],
+          "set": {
+            "lane": 0.39
+          }
+        },
+        {
+          "if": [
+            "bend250",
+            "<",
+            -0.18
+          ],
+          "set": {
+            "lane": -0.39
+          }
+        },
+        {
+          "if": [
+            "bend100",
+            ">",
+            0.24
+          ],
+          "set": {
+            "lane": 0.55
+          }
+        },
+        {
+          "if": [
+            "bend100",
+            "<",
+            -0.24
+          ],
+          "set": {
+            "lane": -0.55
+          }
+        },
+        {
+          "if": [
+            "curve",
+            ">",
+            0.78
+          ],
+          "set": {
+            "boost": false
+          }
+        },
+        {
+          "if": [
+            "curve",
+            ">",
+            1.35
+          ],
+          "set": {
+            "pace": 0.95
+          }
+        },
+        {
+          "if": [
+            "pad",
+            "<",
+            310
+          ],
+          "set": {
+            "lane": 0.03
+          }
+        },
+        {
+          "if": [
+            "progress",
+            ">",
+            0.92
+          ],
+          "set": {
+            "pace": 1,
+            "boost": true
+          }
+        },
+        {
+          "if": [
+            "offset",
+            ">",
+            0.79
+          ],
+          "set": {
+            "lane": 0,
+            "boost": false
+          }
+        },
+        {
+          "if": [
+            "offset",
+            "<",
+            -0.79
+          ],
+          "set": {
+            "lane": 0,
+            "boost": false
+          }
+        }
+      ]
+    },
+    {
+      "pace": 1,
+      "lane": -0.31,
+      "boost": true,
+      "rules": [
+        {
+          "if": [
+            "bend250",
+            ">",
+            0.2
+          ],
+          "set": {
+            "lane": 0.32
+          }
+        },
+        {
+          "if": [
+            "bend250",
+            "<",
+            -0.2
+          ],
+          "set": {
+            "lane": -0.49
+          }
+        },
+        {
+          "if": [
+            "bend100",
+            ">",
+            0.3
+          ],
+          "set": {
+            "lane": 0.51
+          }
+        },
+        {
+          "if": [
+            "bend100",
+            "<",
+            -0.3
+          ],
+          "set": {
+            "lane": -0.59
+          }
+        },
+        {
+          "if": [
+            "curve",
+            ">",
+            0.9
+          ],
+          "set": {
+            "boost": false
+          }
+        },
+        {
+          "if": [
+            "gap",
+            "<",
+            105
+          ],
+          "set": {
+            "lane": -0.58
+          }
+        },
+        {
+          "if": [
+            "pad",
+            "<",
+            280
+          ],
+          "set": {
+            "lane": -0.23
+          }
+        },
+        {
+          "if": [
+            "progress",
+            ">",
+            0.91
+          ],
+          "set": {
+            "boost": true
+          }
+        },
+        {
+          "if": [
+            "offset",
+            ">",
+            0.8
+          ],
+          "set": {
+            "lane": 0,
+            "boost": false
+          }
+        },
+        {
+          "if": [
+            "offset",
+            "<",
+            -0.8
+          ],
+          "set": {
+            "lane": 0,
+            "boost": false
+          }
+        }
+      ]
+    },
+    {
+      "pace": 1,
+      "lane": 0.34,
+      "boost": true,
+      "rules": [
+        {
+          "if": [
+            "bend250",
+            ">",
+            0.2
+          ],
+          "set": {
+            "lane": 0.49
+          }
+        },
+        {
+          "if": [
+            "bend250",
+            "<",
+            -0.2
+          ],
+          "set": {
+            "lane": -0.32
+          }
+        },
+        {
+          "if": [
+            "bend100",
+            ">",
+            0.3
+          ],
+          "set": {
+            "lane": 0.59
+          }
+        },
+        {
+          "if": [
+            "bend100",
+            "<",
+            -0.3
+          ],
+          "set": {
+            "lane": -0.51
+          }
+        },
+        {
+          "if": [
+            "curve",
+            ">",
+            0.88
+          ],
+          "set": {
+            "boost": false
+          }
+        },
+        {
+          "if": [
+            "gap",
+            "<",
+            110
+          ],
+          "set": {
+            "lane": 0.59
+          }
+        },
+        {
+          "if": [
+            "pad",
+            "<",
+            280
+          ],
+          "set": {
+            "lane": 0.25
+          }
+        },
+        {
+          "if": [
+            "progress",
+            ">",
+            0.91
+          ],
+          "set": {
+            "boost": true
+          }
+        },
+        {
+          "if": [
+            "offset",
+            ">",
+            0.8
+          ],
+          "set": {
+            "lane": 0,
+            "boost": false
+          }
+        },
+        {
+          "if": [
+            "offset",
+            "<",
+            -0.8
+          ],
+          "set": {
+            "lane": 0,
+            "boost": false
+          }
+        }
+      ]
+    }
+  ]
+}

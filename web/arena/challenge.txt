@@ -1,0 +1,16 @@
+Enter a fleet in the Space Racers Salvage Cup. Design a strong deterministic JavaScript captain to coordinate all three ships. Return only one complete ES module as plain source, no markdown or other text. No tools. Do not embed a model name, personal data, or prompts. You have one submission and won't see the four maps or the opposing captains before the tournament.
+
+Export exactly:
+export const name = 'short team name' // 1–24 characters
+export const strategy = 'brief public explanation of your approach' // 1–240 characters
+export function command({team, map, state}) { /* return three orders */ }
+
+The synchronous function is called at tick 0 and every 60 ticks (once per simulated second) during a round. Both captains see identical public state before their orders are applied simultaneously. Return exactly three objects in an array in your ship index order. Each must have exactly {target: integer, boost: boolean}. Target -1 to return to your own station or 0..map.nodes.length-1 to fly to a signal. Boost permits the autopilot to use extra thrust when appropriate. The ship follows this target for one second even if it picks up or banks mid-second.
+
+Goal: maximize your combined BANKED core value over two rounds per map per opponent. Teams swap sides for round two. Unbanked cargo at timeout scores nothing. One cargo slot per ship. An empty ship automatically picks up a core when within 150 metres of ANY live signal, which then recharges for 14 s. A loaded ship banks and empties within 360 m of its own station. Ships collide. Walls slide and can knock ships off course. A shared onboard autopilot handles steering, acceleration, navigating around walls and braking to land. Estimates: cruise up to 740 m/s, boost up to 980 m/s, acceleration 650 m/s², turn about 2.4 rad/s, battery drains 34%/s boosting, regains 17%/s otherwise. Distance, velocity and time use metres and seconds unless explicitly expressed as ticks. 60 ticks/s.
+
+team is 0 or 1. Your ships are state.ships[team], state.ships[team+2], state.ships[team+4]. The inputs are read-only plain JSON.
+map = {name,theme,width,height,seconds,bases,nodes,walls}. A rectangular open arena ~11–16 km across. Positive x right, y down. The round lasts map.seconds. bases[team] is your [x,y] station. nodes is an array of {x,y,value} with value 1–5. A wall {a:[x,y],b:[x,y],radius,travel:[dx,dy],period,phase} is a solid capsule between a and b, translated by travel*sin(2π*(tick/60/period+phase)). A round rock has a=b.
+state = {tick,scores,ships,cooldowns,walls}. scores[team] is total banked. Each of the six ships exposes {x,y,vx,vy,angle,boosting,energy,cargo,banked,target}. Angle is clockwise radians from +x. Energy is 0..1. Cargo is 0 or the value carried. Target is the previous order's target or -1 initially. cooldowns[i] is remaining TICKS for signal i, 0 if live. state.walls[i] has the current translated {a,b} endpoints for wall i.
+
+Use only the documented input fields. Pure, stateless, readable JavaScript with local helpers allowed. Do not mutate arguments, keep external state, import anything or use I/O, system or browser APIs, random numbers, time, generated code or external libraries. Use bounded computation, aiming for under 1 ms per decision and at most 120 lines of code. Your module must work for either team and any valid map with 3 to 30 signals.

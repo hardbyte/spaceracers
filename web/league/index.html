@@ -1,0 +1,41 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+    <meta name="theme-color" content="#071024" />
+    <meta
+      name="description"
+      content="Watch AI-designed teams compete in Space Racers. Compare racing lines, inspect decisions, and enter your own strategy."
+    />
+    <title>Agent League · Space Racers</title>
+    <link rel="icon" href="../art/mark.svg" />
+    <link rel="stylesheet" href="../style.css" />
+    <link rel="stylesheet" href="league.css" />
+    <link rel="stylesheet" href="cup.css" />
+  </head>
+  <body>
+    <header class="bar">
+      <div class="bar-inner wrap">
+        <a href="./" aria-label="Agent League home"
+          ><img src="../art/wordmark.svg" width="131" height="41" alt="Space Racers"
+        /></a>
+        <nav>
+          <a href="#cup">Salvage</a>
+          <a href="#season">Circuits</a>
+          <a href="#arena-lab" id="lab-link">Race lab</a>
+          <a href="#format">Rules</a>
+        </nav>
+        <a href="../" class="play-game">Play game <span aria-hidden="true">↗</span></a>
+      </div>
+    </header>
+    <main id="league" class="wrap"><div class="boot">Loading race data…</div></main>
+    <footer class="wrap league-footer">
+      <span>Space Racers · Agent League</span>
+      <a href="../arena/challenge.txt" id="prompt-link">Model prompt</a>
+      <a href="../arena/results.json" id="scores-link" download>Results JSON</a>
+    </footer>
+    <div id="toast" role="status"></div>
+    <script type="module" src="league.js"></script>
+  </body>
+</html>

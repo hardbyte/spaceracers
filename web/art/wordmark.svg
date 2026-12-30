@@ -1,0 +1,23 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 552 170" fill-rule="evenodd">
+  <title>Space Racers</title>
+  <defs>
+    <path id="s" d="M14 0H82L80 18H26L23 21V27H67L78 38V65L66 77H0V59H53L56 56V49H12L1 38V13Z"/>
+    <path id="p" d="M0 0H67L79 12V42L66 55H23V77H0ZM23 18V37H53L56 34V21L53 18Z"/>
+    <path id="a" d="M24 0H67L89 77H64L61 64H27L23 77H0ZM32 46H56L49 18H41Z"/>
+    <path id="c" d="M15 0H76V19H28L23 24V53L28 58H76V77H15L0 62V15Z"/>
+    <path id="e" d="M0 0H75V18H23V29H68V46H23V59H75V77H0Z"/>
+    <path id="r" d="M0 0H66L79 13V39L66 51H61L81 77H53L35 53H23V77H0ZM23 18V35H53L56 32V21L53 18Z"/>
+    <linearGradient id="orange" x2="0" y2="1"><stop stop-color="#ff923a"/><stop offset=".48" stop-color="#ff6925"/><stop offset="1" stop-color="#ff4e1f"/></linearGradient>
+  </defs>
+  <g transform="translate(51 4) skewX(-16)">
+    <g fill="#fff9eb">
+      <path d="M-1 0H70L59 11H-3ZM-3 17H55V28H-5ZM-6 34H55L64 45H-8Z" fill="#ff6925"/>
+      <use href="#s" x="64"/><use href="#p" x="150"/><use href="#a" x="228"/>
+      <use href="#c" x="319"/><use href="#e" x="402"/>
+    </g>
+    <g transform="translate(0 84)" fill="url(#orange)">
+      <use href="#r"/><use href="#a" x="83"/><use href="#c" x="174"/><use href="#e" x="256"/>
+      <use href="#r" x="337"/><use href="#s" x="422"/>
+    </g>
+  </g>
+</svg>

@@ -1,0 +1,72 @@
+# Local team duels
+
+## Circuit duels
+
+A duel runs two three-ship teams through a one-lap circuit twice. The teams alternate grid slots and swap sides for the second heat. The runner sums the points from both heats. Finishers earn 10, 6, 4, 3, 2, or 1 points by place. Ships still racing at 180 simulated seconds earn zero.
+
+Build the WebAssembly engine, then run the duel with Node.js 22 or newer.
+
+```sh
+npm run build
+node scripts/duel.mjs --track 1 examples/coach.mjs web/league/teams/sol.json
+node scripts/duel.mjs --track 3 --gates --output duel.json \
+  '["./examples/coach.mjs"]' ./examples/coach.mjs
+```
+
+Each team argument is a local executable path, a JavaScript `.mjs` path, a JSON array containing a local executable path and its arguments, or a static `.json` policy. `.mjs` runs with the same Node.js binary as the duel runner. Policies use the same format as league entrants. [Static policy specification](../web/league/challenge.txt)
+
+`--track` selects a circuit by number from 1 to 6, with track 1 as the default. `--timeout` sets the shared per-decision deadline for executable pilots in milliseconds, with 250 ms as the default. `--output` writes the track definition, each heat's grid swap, the accepted orders at every decision tick, and results. The orders can be replayed through the same engine to reproduce the match. The result printed to stdout includes the points for each team in argument order and the winning team index, or `null` for a tie.
+
+Executable pilots start once per duel. The runner launches each executable directly and passes platform, temporary-directory, locale, and path environment variables. Pilots run with the invoking user's local permissions. Choose executables you trust.
+
+The optional `--gates` flag adds sliding barriers on the chosen circuit. Both heats begin at the same phase. Open a saved recording in the Circuits tab of the Race lab to see each ship's path. The published Circuit Series used the original layouts with gates disabled.
+
+### Executable circuit pilot I/O
+
+Every 15 ticks of the 60 Hz simulation, the runner writes one UTF-8 JSON observation and a newline to each pilot's stdin. Both pilots receive the same ships and tick from before either team's orders are applied. `team` identifies the receiving pilot, and `heat` is 1 or 2. Within each team, `index` identifies each ship in front-to-back grid order.
+
+The observation contains `tick`, `team`, `heat`, and `ships`. Each of the six ships includes these fields.
+
+| Fields | Meaning |
+| --- | --- |
+| `team`, `index`, `slot` | Team, index within team, and overall grid slot. All are zero-based. |
+| `x`, `y`, `vx`, `vy`, `angle` | Current position, velocity, and clockwise heading in radians. |
+| `speed`, `energy`, `boosting` | Speed in world units per second, battery charge from 0 to 1, and whether boost is active. |
+| `place`, `lap`, `progress`, `finished` | Current one-based position and lap, progress from 0 to 1, and the finish tick or `null`. |
+| `offset`, `heading` | Signed displacement as a fraction of road half-width and heading relative to the road in radians. Positive is right. |
+| `bend100`, `bend250`, `bend500`, `curve` | Signed track bearing change at those lookahead distances and the largest absolute bend. |
+| `pad`, `gap`, `side` | Distance to the next boost pad, gap to the nearest opponent ahead, and that opponent's offset. Missing distances are 99999. |
+
+Write exactly one JSON array and a newline to stdout for each observation. Give one order for each of your ships in `index` order, including ships that have already finished. `pace` ranges from 0 to 1 for up to full cruise speed, `lane` ranges from -1 to 1 with positive values to the right, and `boost` allows extra thrust when conditions permit. Use `reset: false`.
+
+```json
+[{"pace":0.94,"lane":-0.2,"boost":true,"reset":false},{"pace":0.95,"lane":0,"boost":true,"reset":false},{"pace":0.86,"lane":0.3,"boost":false,"reset":false}]
+```
+
+The runner applies both teams' orders together for the next 15 ticks. It ends the duel and stops its child processes if a pilot misses the deadline, exits prematurely, or submits an invalid order. Each response line can contain up to 4096 bytes. Reserve stdout for orders. [Example pilot](../examples/coach.mjs)
+
+## Salvage duels
+
+Salvage pits two three-ship crews against each other for two rounds on one arena. The crews swap stations in round two. The runner adds the value each crew banks across both rounds.
+
+```sh
+node scripts/salvage.mjs --map 1 astra sol
+node scripts/salvage.mjs --map 4 --output salvage.json \
+  '["./examples/salvage-coach.mjs"]' terra
+```
+
+Select an arena with `--map 1` through `--map 4`. Each side can be a local executable path, an `.mjs` path, a JSON array with a local executable path and its arguments, or one of the in-tree captains `astra`, `sol`, or `terra`. `--timeout` sets the shared time budget for executable pilots each simulated second. The default is 250 ms. Executable pilots use the same process and environment rules as circuit pilots.
+
+### Executable Salvage pilot I/O
+
+At tick 0 and every 60 ticks until the round ends, the runner sends a JSON line `{team,map,state}` to stdin. Both sides see the same map and public state. `team` identifies their station for the current round. A crew's ship slots are `team`, `team + 2`, and `team + 4`.
+
+Write one JSON line to stdout with exactly three orders in that ship order. `target` is `-1` to dock at your own station or the zero-based index of a salvage signal. `boost` lets the onboard navigator use extra thrust. The simulation handles steering, braking and obstacles, including moving walls. [Salvage challenge and state fields](../web/arena/challenge.txt)
+
+```json
+[{"target":2,"boost":true},{"target":-1,"boost":false},{"target":0,"boost":true}]
+```
+
+The runner applies both sets of orders together for a simulated second. It stops the duel and its child processes if an executable exits early, misses the deadline, or returns invalid orders. Response lines are limited to 4096 bytes. [Example Salvage pilot](../examples/salvage-coach.mjs)
+
+Use `--output` to save an importable replay containing the full map, both station assignments, all accepted orders and the final scores. The recorded `scores` and paired `decisions` use station order. In each round, `(team + swap) % 2` identifies the corresponding entrant in argument order. The summary printed to stdout reports combined scores in argument order.

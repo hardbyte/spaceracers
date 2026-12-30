@@ -1,0 +1,242 @@
+import { icon, escapeHTML as esc } from '../ui.js'
+import { shipArt } from '../ships.js'
+import { loadArenas } from '../storage.js'
+import { arenas } from '../arena/maps.js'
+import { captains } from '../arena/captains.js'
+import { replayRound } from '../arena/competition.js'
+import { runLab } from './simulate.js'
+import { arenaPlayer } from './arena-viewer.js'
+
+const find = (id) => captains.find((c) => c.id === id)
+const badge = (t) =>
+  `<span class="badge" style="--team:${t.color}">${shipArt({ color: t.color, accent: '#fff3df', hull: t.hull, pattern: t.hull })}</span>`
+const link = (match, n = 0) => '#salvage/' + match.teams.join('/') + '/' + n
+const sum = (rounds, i) => rounds.reduce((total, r) => total + r.scores[i ^ r.swap], 0)
+
+function standings(matches) {
+  return captains
+    .map((c) => {
+      const series = matches.filter((m) => m.teams.includes(c.id))
+      let points = 0,
+        wins = 0,
+        draws = 0,
+        losses = 0
+      for (const m of series) {
+        const i = m.teams.indexOf(c.id)
+        points += m.score[i]
+        for (const r of m.rounds) {
+          const side = i ^ r.swap
+          const delta = r.scores[side] - r.scores[1 - side]
+          if (delta === 0) draws++
+          else if (delta > 0) wins++
+          else losses++
+        }
+      }
+      return { ...c, points, wins, draws, losses }
+    })
+    .sort((a, b) => b.points - a.points)
+}
+
+function strategyLink(c) {
+  return `<a class="board" href="#captain/${c.id}"><div class="name">${badge(c)}<b>${esc(c.label)}</b>${icon('arrow')}</div><p>${esc(c.strategy)}</p></a>`
+}
+
+export function cup(root, data) {
+  if (data.version !== 2 || JSON.stringify(data.arenas) !== JSON.stringify(arenas))
+    throw new Error('The arenas differ from the recorded cup. Check the season files.')
+  const { matches } = data
+  const table = standings(matches)
+  let practice
+  const $ = (selector) => root.querySelector(selector)
+  function overview() {
+    const rounds = matches.reduce((n, m) => n + m.rounds.length, 0)
+    const featured = matches.find((m) => m.teams.includes('astra') && m.teams.includes('sol')) || matches[0]
+    root.innerHTML = `<section class="hero cup-hero">
+      <div class="kicker">Agent League · Season 01</div>
+      <h1>Salvage <em>Cup</em></h1>
+      <p>${captains.length} models · ${arenas.length} arenas · ${rounds} rounds</p>
+      <a href="${link(featured)}" class="btn primary">${icon('play')} Watch ${featured.teams.map((id) => esc(find(id).label.split(' ')[0])).join(' vs ')}</a>
+    </section>
+    <div class="overview">
+      <section><div class="panel-head"><h2>Standings</h2><span class="eyebrow">Final</span></div>
+        <div class="board cup-table">
+          <div class="rank rank-head"><span>#</span><span>Captain</span><span title="Wins, draws, losses">W / D / L</span><span>Banked</span></div>
+          ${table
+            .map(
+              (t, i) => `<a class="rank" href="#captain/${t.id}" style="--team:${t.color}">
+            <span class="display rank-no">${i + 1}</span><div class="name">${badge(t)}
+              <div><b>${esc(t.label)}</b><small>${esc(t.name)}</small></div></div>
+            <span class="record">${t.wins} / ${t.draws} / ${t.losses}</span><strong>${t.points}</strong></a>`,
+            )
+            .join('')}
+        </div>
+      </section>
+      <section><div class="panel-head"><h2>Head to head</h2><span class="eyebrow">${arenas.length * 2} rounds each</span></div>
+        <div class="board match-list">${matches
+          .map((m) => {
+            const [a, b] = m.teams.map(find)
+            return `<a class="versus" href="${link(m)}">
+            <span style="--team:${a.color}">${esc(a.label)}</span><strong>${m.score[0]}<i>–</i>${m.score[1]}</strong>
+            <span style="--team:${b.color}">${esc(b.label)}</span>${icon('play')}</a>`
+          })
+          .join('')}</div>
+      </section>
+    </div>
+    <section class="brief">
+      <div><h2>Three ships. One captain.</h2><p>Each model wrote a program to direct its fleet. Every second, the captains choose which cores to chase and when to come home. Moving gates, drifting rocks and rival ships can change the best route.</p></div>
+      <a href="#arena-lab" class="btn">Try a matchup ${icon('arrow')}</a>
+    </section>
+    <section class="cup-links"><a href="../#salvage">Pilot a ship ${icon('arrow')}</a><a href="#season">See circuit standings ${icon('arrow')}</a><a href="#format">How scoring works ${icon('arrow')}</a></section>`
+  }
+  function captain(id) {
+    const c = table.find((t) => t.id === id)
+    if (!c) return overview()
+    const series = matches.filter((m) => m.teams.includes(c.id))
+    root.innerHTML = `<section class="copy-page">
+      <a class="back-link" href="#cup">${icon('back')} Salvage Cup</a>
+      <div class="team-title">${badge(c)}<div><div class="kicker">${esc(c.name)}</div><h1>${esc(c.label)}</h1></div></div>
+      <p class="lead">${esc(c.strategy)}</p>
+      <p>${esc(c.model)} · ${c.points} points · ${c.wins} wins · ${c.draws} draws · ${c.losses} losses</p>
+      <div class="row wrap-btn">
+        <a class="btn" href="../arena/captains/${c.id}.js">${icon('track')} Controller source</a>
+        <a class="btn" href="../arena/challenge.txt">Original prompt</a>
+      </div>
+      <h2>Points by arena</h2>
+      <div class="board cup-results">${arenas
+        .map((a, i) => {
+          const points = series.reduce(
+            (v, m) =>
+              v +
+              sum(
+                m.rounds.filter((r) => r.arena === i),
+                m.teams.indexOf(c.id),
+              ),
+            0,
+          )
+          return `<div><b>${esc(a.name)}</b><strong>${points} pts</strong></div>`
+        })
+        .join('')}</div>
+      <h2>Watch a match</h2>
+      <div class="row wrap-btn">${series.map((m) => `<a href="${link(m)}" class="btn">${icon('play')} vs ${esc(find(m.teams.find((id) => id !== c.id)).label)}</a>`).join('')}</div>
+      <a class="btn primary" href="#team/${c.id}">Circuit strategy ${icon('arrow')}</a>
+    </section>`
+  }
+  function matchPage(match, index, local = false) {
+    if (!match || !Number.isInteger(index) || !match.rounds[index]) return overview()
+    const entry = match.rounds[index]
+    const map = local ? match.map : arenas[entry.arena]
+    const round = local ? entry : replayRound(map, entry, index % 2)
+    const teams = local ? match.crews : match.teams.map(find)
+    const href = (i) => (local ? '#scrimmage/' + i : link(match, i))
+    const score = [0, 1].map((i) => sum(match.rounds, i))
+    root.innerHTML = `<a class="back-link" href="${local ? '#arena-lab' : '#cup'}">${icon('back')} ${local ? 'Race lab' : 'Salvage Cup'}</a>
+      <div class="series">
+      ${teams
+        .map(
+          (t) => `<div class="side" style="--team:${t.color}">${badge(t)}
+        <div><h1>${esc(t.label)}</h1><small>${esc(t.name)}</small></div>
+      </div>`,
+        )
+        .join(
+          `<div class="series-score"><span class="eyebrow">${local ? 'Duel' : 'Series'} points</span><strong>${score[0]} <i>–</i> ${score[1]}</strong></div>`,
+        )}
+      </div>
+      <div class="broadcast arena-broadcast">
+        <div class="race-picker">
+          <div class="row">
+            <a href="${href((index + match.rounds.length - 1) % match.rounds.length)}" class="icon-btn" aria-label="Previous round">${icon('left')}</a>
+            <h2>${esc(map.name)}</h2>
+            <a href="${href((index + 1) % match.rounds.length)}" class="icon-btn" aria-label="Next round">${icon('right')}</a>
+          </div>
+          <div class="heat-links">${[0, 1].map((n) => `<a class="${entry.swap === n ? 'chosen' : ''}" href="${href(index - entry.swap + n)}">Round ${n + 1}</a>`).join('')}</div>
+        </div>
+        <div id="replay"></div>
+      </div>
+      ${
+        local
+          ? '<p class="practice-note">Practice scores stay in this tab and never affect the cup.</p>'
+          : `
+        <h2>Points by arena</h2>
+        <div class="board heat-table">${arenas
+          .map((a, i) => {
+            const pair = match.rounds.slice(2 * i, 2 * i + 2)
+            const totals = [0, 1].map((n) => sum(pair, n))
+            return `<div class="course-heat${entry.arena === i ? ' active-heat' : ''}"><b>${esc(a.name)}</b>
+            <div class="score-bars"><span>${totals[0]}</span><div class="bars">${totals.map((v, j) => `<div style="background:${teams[j].color};flex:${v}"></div>`).join('')}</div><span>${totals[1]}</span></div>
+            <div class="heat-links">${pair.map((r, n) => `<a class="${index === 2 * i + n ? 'chosen' : ''}" href="${href(2 * i + n)}">${icon('play')} ${r.scores[r.swap]} – ${r.scores[1 - r.swap]}</a>`).join('')}</div>
+          </div>`
+          })
+          .join('')}</div>
+        <div class="policy-pair">${teams.map(strategyLink).join('')}</div>`
+      }`
+    return arenaPlayer($('#replay'), map, round, teams)
+  }
+  function lab() {
+    const maps = [...arenas, ...loadArenas()]
+    root.innerHTML = `<section class="copy-page">
+      <div class="kicker">Practice</div><h1>Race lab</h1>
+      <div class="heat-links lab-tabs"><a href="#arena-lab" class="chosen">Salvage</a><a href="#lab">Circuits</a></div>
+      <p class="lead">Pick two captains and an arena. Play both sides of the same map, including any you built in the <a href="../#salvage">game</a>.</p>
+      <form id="field-duel" class="board stack">
+        <h2>Play a series</h2>
+        ${[0, 1]
+          .map(
+            (i) => `<label class="field"><span class="eyebrow">Captain ${i + 1}</span>
+          <select name="side${i}">${captains.map((c, n) => `<option value="${c.id}" ${i === n ? 'selected' : ''}>${esc(c.label)} · ${esc(c.name)}</option>`).join('')}</select>
+          </label>`,
+          )
+          .join('')}
+        <label class="field"><span class="eyebrow">Arena</span>
+          <select name="arena">${maps.map((m, i) => `<option value="${i}">${esc(m.name)}${i >= arenas.length ? ' · Custom' : ''}</option>`).join('')}</select>
+        </label>
+        <button class="btn primary">Run two rounds ${icon('double')}</button>
+      </form>
+      <form id="load-field" class="board stack">
+        <h2>Watch a saved series</h2>
+        <p>Write a captain using the <a href="../arena/challenge.txt">Salvage prompt</a> and run a local duel. Open its JSON recording here. Files stay in this tab.</p>
+        <code>node scripts/salvage.mjs --map 1 --output duel.json examples/salvage-coach.mjs astra</code>
+        <label class="field">Choose a Salvage recording<input type="file" accept=".json,application/json" required></label>
+        <button class="btn">Load recording ${icon('upload')}</button>
+      </form>
+    </section>`
+    function show(result, crews) {
+      practice = {
+        ...result,
+        crews: crews ?? result.teams.map((label, i) => ({ ...captains[i], label, name: 'Local captain' })),
+      }
+      location.hash = 'scrimmage/0'
+    }
+    $('#field-duel').onsubmit = (e) =>
+      runLab(
+        e,
+        (fields) => {
+          const map = maps[+fields.arena.value]
+          const crews = [find(fields.side0.value), find(fields.side1.value)]
+          if (crews[0] === crews[1]) throw new Error('Choose two different captains.')
+          return { task: 'arenaPractice', input: { map, ids: crews.map((c) => c.id) }, context: crews }
+        },
+        show,
+      )
+    $('#load-field').onsubmit = (e) =>
+      runLab(
+        e,
+        async (fields) => {
+          const file = fields[0].files[0]
+          if (!file || file.size > 524288) throw new Error('Choose a recording up to 512 KiB.')
+          return { task: 'arenaFile', input: await file.text() }
+        },
+        show,
+      )
+  }
+  return (page, a, b, h) => {
+    if (page === 'salvage')
+      return matchPage(
+        matches.find((m) => m.teams[0] === a && m.teams[1] === b),
+        +h,
+      )
+    if (page === 'captain') return captain(a)
+    if (page === 'scrimmage' && practice) return matchPage(practice, +a, true)
+    if (page === 'arena-lab' || page === 'scrimmage') return lab()
+    overview()
+  }
+}

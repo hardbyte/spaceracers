@@ -1,0 +1,237 @@
+{
+  "name": "Vector Flight",
+  "strategy": "Conserve speed through bends, boost on straights, and take staggered lines.",
+  "ships": [
+    {
+      "pace": 1,
+      "lane": -0.2,
+      "boost": true,
+      "rules": [
+        {
+          "if": [
+            "curve",
+            ">",
+            0.2
+          ],
+          "set": {
+            "boost": false
+          }
+        },
+        {
+          "if": [
+            "curve",
+            ">",
+            0.35
+          ],
+          "set": {
+            "pace": 0.94
+          }
+        },
+        {
+          "if": [
+            "curve",
+            ">",
+            0.65
+          ],
+          "set": {
+            "pace": 0.86
+          }
+        },
+        {
+          "if": [
+            "curve",
+            ">",
+            1.0
+          ],
+          "set": {
+            "pace": 0.78
+          }
+        },
+        {
+          "if": [
+            "energy",
+            "<",
+            0.15
+          ],
+          "set": {
+            "boost": false
+          }
+        },
+        {
+          "if": [
+            "bend250",
+            ">",
+            0.2
+          ],
+          "set": {
+            "lane": 0.35
+          }
+        },
+        {
+          "if": [
+            "bend250",
+            "<",
+            -0.2
+          ],
+          "set": {
+            "lane": -0.4
+          }
+        }
+      ]
+    },
+    {
+      "pace": 1,
+      "lane": 0.15,
+      "boost": true,
+      "rules": [
+        {
+          "if": [
+            "curve",
+            ">",
+            0.2
+          ],
+          "set": {
+            "boost": false
+          }
+        },
+        {
+          "if": [
+            "curve",
+            ">",
+            0.35
+          ],
+          "set": {
+            "pace": 0.94
+          }
+        },
+        {
+          "if": [
+            "curve",
+            ">",
+            0.65
+          ],
+          "set": {
+            "pace": 0.86
+          }
+        },
+        {
+          "if": [
+            "curve",
+            ">",
+            1.0
+          ],
+          "set": {
+            "pace": 0.78
+          }
+        },
+        {
+          "if": [
+            "energy",
+            "<",
+            0.15
+          ],
+          "set": {
+            "boost": false
+          }
+        },
+        {
+          "if": [
+            "bend250",
+            ">",
+            0.2
+          ],
+          "set": {
+            "lane": 0.55
+          }
+        },
+        {
+          "if": [
+            "bend250",
+            "<",
+            -0.2
+          ],
+          "set": {
+            "lane": -0.2
+          }
+        }
+      ]
+    },
+    {
+      "pace": 1,
+      "lane": 0.4,
+      "boost": true,
+      "rules": [
+        {
+          "if": [
+            "curve",
+            ">",
+            0.2
+          ],
+          "set": {
+            "boost": false
+          }
+        },
+        {
+          "if": [
+            "curve",
+            ">",
+            0.35
+          ],
+          "set": {
+            "pace": 0.94
+          }
+        },
+        {
+          "if": [
+            "curve",
+            ">",
+            0.65
+          ],
+          "set": {
+            "pace": 0.86
+          }
+        },
+        {
+          "if": [
+            "curve",
+            ">",
+            1.0
+          ],
+          "set": {
+            "pace": 0.78
+          }
+        },
+        {
+          "if": [
+            "energy",
+            "<",
+            0.15
+          ],
+          "set": {
+            "boost": false
+          }
+        },
+        {
+          "if": [
+            "bend250",
+            ">",
+            0.2
+          ],
+          "set": {
+            "lane": 0.15
+          }
+        },
+        {
+          "if": [
+            "bend250",
+            "<",
+            -0.2
+          ],
+          "set": {
+            "lane": -0.6
+          }
+        }
+      ]
+    }
+  ]
+}

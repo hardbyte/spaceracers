@@ -1,0 +1,17 @@
+[package]
+name = "spacerace-wasm"
+version.workspace = true
+edition.workspace = true
+publish.workspace = true
+
+[lib]
+crate-type = ["cdylib", "rlib"]
+
+[dependencies]
+spacerace-core = { path = "../spacerace-core" }
+wasm-bindgen = "0.2.131"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+
+[package.metadata.wasm-pack.profile.release]
+wasm-opt = false

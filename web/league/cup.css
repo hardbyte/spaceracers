@@ -1,0 +1,239 @@
+.cup-hero {
+  background:
+    linear-gradient(90deg, #040b1f66, transparent 57%),
+    url(../art/salvage.png) center/cover no-repeat;
+}
+.cup-hero h1 em {
+  color: #ffb43f;
+}
+.cup-table .rank {
+  grid-template-columns: 30px minmax(0, 1fr) 88px 82px;
+}
+.cup-table .record {
+  color: #c2d1e8;
+  white-space: nowrap;
+}
+.cup-links {
+  display: flex;
+  gap: 24px;
+  flex-wrap: wrap;
+}
+.cup-links a {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  color: #89defd;
+  font-size: 16px;
+  font-weight: 700;
+}
+.cup-links a:hover {
+  color: var(--cream);
+}
+.cup-results {
+  margin-top: 20px;
+}
+.cup-results > div {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 15px 22px;
+}
+.cup-results > div + div {
+  border-top: 1px solid var(--line);
+}
+.cup-results strong {
+  font: italic 800 25px var(--heading);
+}
+.arena-broadcast .canvas-holder {
+  min-height: clamp(400px, 42vw, 560px);
+}
+.arena-broadcast .timing {
+  justify-content: center;
+}
+.arena-broadcast .timing-head {
+  display: grid;
+  grid-template-columns: 1fr 56px 30px;
+  gap: 12px;
+}
+.arena-broadcast .timing-head span:last-child,
+.arena-broadcast .vehicle output {
+  text-align: right;
+}
+.arena-broadcast .vehicle {
+  grid-template-columns: 48px minmax(0, 1fr) 56px 24px;
+  gap: 10px;
+}
+.arena-broadcast .vehicle small {
+  color: #d0dcf5;
+  font-size: 14px;
+}
+.arena-broadcast .vehicle:nth-child(4) {
+  margin-top: 13px;
+}
+.arena-broadcast .vehicle output {
+  font-size: 20px;
+}
+.cup-live {
+  display: flex;
+  align-items: center;
+  justify-content: space-around;
+  gap: 12px;
+  background: #08162c;
+  border: 1px solid var(--line);
+  border-radius: 4px;
+  margin-bottom: 20px;
+  padding: 10px 0;
+  font: italic 800 40px/1 var(--heading);
+}
+.cup-live .eyebrow {
+  font-size: 13px;
+}
+.arena-broadcast .trace {
+  padding-top: 24px;
+}
+.arena-broadcast .trace-plot {
+  height: 115px;
+}
+.arena-broadcast .trace-head b {
+  overflow-wrap: anywhere;
+}
+.scoring-log {
+  grid-column: 1/-1;
+  margin: 0;
+  border: none;
+  border-top: 1px solid var(--line);
+  border-radius: 0;
+}
+.scoring-log > div {
+  max-height: 280px;
+  overflow: auto;
+  overscroll-behavior: contain;
+}
+.scoring-log button {
+  display: grid;
+  grid-template-columns: 24px 100px 1fr 60px 90px;
+  gap: 14px;
+  padding: 12px 22px;
+  text-align: left;
+  border-top: 1px solid var(--line);
+  align-items: center;
+  width: 100%;
+}
+.scoring-log button:hover {
+  background: #1a3255;
+}
+.scoring-log button strong,
+.scoring-log b {
+  color: var(--team);
+  overflow-wrap: anywhere;
+}
+.scoring-log small {
+  color: #adc2df;
+}
+.scoring-log button span {
+  text-align: right;
+  font-weight: 700;
+}
+.lab-tabs {
+  margin-top: 24px;
+}
+#load-field code {
+  background: #071128;
+  border-radius: 5px;
+  padding: 16px;
+  overflow-wrap: anywhere;
+  font-size: 14px;
+  color: #a3dbfa;
+}
+@media (max-width: 960px) {
+  .arena-broadcast .vehicle {
+    grid-template-columns: 32px minmax(0, 1fr) 48px 23px;
+    gap: 6px;
+  }
+  .arena-broadcast .timing-head {
+    grid-template-columns: 1fr 48px 24px;
+  }
+  .arena-broadcast .telemetry-row strong {
+    font-size: 21px;
+  }
+}
+@media (max-width: 760px) {
+  .bar nav {
+    gap: clamp(10px, 2.5vw, 19px);
+  }
+  .arena-broadcast .canvas-holder {
+    min-height: clamp(270px, 69vw, 460px);
+  }
+  .cup-hero {
+    background-position: 56% center;
+  }
+  .cup-links {
+    gap: 16px;
+  }
+  .cup-live {
+    font-size: 32px;
+    margin-bottom: 15px;
+  }
+}
+@media (max-width: 560px) {
+  .bar nav {
+    justify-content: space-between;
+    gap: 8px;
+  }
+  .bar nav a {
+    font-size: clamp(13px, 3.9vw, 16px);
+    letter-spacing: 0.045em;
+  }
+  .cup-hero {
+    background:
+      linear-gradient(0deg, #061129 28%, #06102ae8 51%, transparent 69%),
+      url(../art/salvage.png) 76% top/auto 65% no-repeat;
+    padding-top: 158px;
+  }
+  .cup-hero .kicker {
+    text-shadow: 0 1px 6px #000;
+  }
+  .cup-table .rank {
+    grid-template-columns: 15px minmax(0, 1fr) 60px 54px;
+  }
+  .cup-table .record {
+    font-size: 12px;
+  }
+  .cup-table .rank-head {
+    font-size: 11px;
+  }
+  .scoring-log summary {
+    padding: 14px;
+  }
+  .scoring-log summary span {
+    font-size: 14px;
+    padding-top: 4px;
+  }
+  .scoring-log button {
+    padding: 12px 14px;
+    grid-template-columns: 14px 70px 1fr 28px 54px;
+    gap: 6px;
+    font-size: 14px;
+  }
+  .scoring-log .icon {
+    width: 12px;
+  }
+}
+@media (max-width: 370px) {
+  .cup-table .rank {
+    padding-inline: 7px;
+    grid-template-columns: 12px minmax(0, 1fr) 56px 47px;
+  }
+  .cup-table .rank .name b {
+    font-size: 18px;
+  }
+  .cup-table .rank .name small {
+    font-size: 11px;
+  }
+  .cup-table .record {
+    font-size: 11px;
+  }
+  .arena-broadcast .vehicle {
+    font-size: 14px;
+  }
+}

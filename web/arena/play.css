@@ -1,0 +1,279 @@
+body[data-screen='salvage'] #art {
+  background-image: url(../art/salvage.png);
+}
+.salvage-panel {
+  align-content: center;
+}
+.salvage-panel p {
+  color: #ccdcf3;
+  line-height: 1.5;
+  margin-top: 8px;
+}
+.salvage-panel .tip {
+  margin-top: 0;
+  font-size: 15px;
+}
+.salvage-panel .btn {
+  font-size: clamp(18px, 1.6vw, 24px);
+}
+.arena-options {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 10px;
+}
+.arena-options .btn {
+  padding: 0.8em 0.5em;
+  font-size: clamp(17px, 1.4vw, 21px);
+}
+.arena-stage .preview {
+  width: 100%;
+  max-height: 40vh;
+}
+.arena-stage .stage-stats b {
+  white-space: nowrap;
+}
+.arena-play {
+  --pad: clamp(14px, 2.5vw, 40px);
+}
+.salvage-score,
+.cargo,
+.orders-bar {
+  position: absolute;
+  z-index: 1;
+  color: var(--cream);
+  top: max(var(--pad), env(safe-area-inset-top));
+}
+.salvage-score {
+  display: flex;
+  align-items: center;
+  left: 50%;
+  transform: translateX(-50%) skew(-9deg);
+  font: italic 800 40px/1 var(--heading);
+  background: #061226eb;
+  border-radius: 4px;
+  overflow: hidden;
+  pointer-events: none;
+  box-shadow: 0 7px 16px #0003;
+}
+.salvage-score > div {
+  color: var(--team);
+  border-bottom: 4px solid var(--team);
+  padding: 11px 19px;
+  display: flex;
+  align-items: center;
+  gap: 13px;
+  min-width: 120px;
+  justify-content: center;
+}
+.salvage-score > div:last-child {
+  flex-direction: row-reverse;
+}
+.salvage-score strong {
+  padding: 12px 22px;
+  background: #1d304b;
+  font-weight: 800;
+}
+.cargo {
+  left: var(--pad);
+  background: #061226d9;
+  padding: 12px 18px;
+  border-radius: 4px;
+  min-width: 150px;
+  pointer-events: none;
+}
+.cargo span,
+.arena-play .map-hud span {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  text-transform: uppercase;
+}
+.cargo span {
+  color: #ffe572;
+  font: italic 800 24px/1 var(--heading);
+}
+.cargo small {
+  margin-top: 6px;
+}
+.arena-play .map-hud {
+  display: flex;
+  align-items: center;
+  flex-direction: column;
+  pointer-events: auto;
+  text-transform: uppercase;
+  font: 700 16px/1 var(--heading);
+  gap: 3px;
+  letter-spacing: 0.05em;
+}
+.arena-play .map-hud:hover {
+  background: #0d2547;
+}
+.arena-play #minimap {
+  width: clamp(120px, 18vw, 300px);
+}
+.arena-play .speed-hud strong {
+  font-size: clamp(44px, 5.3vw, 90px);
+}
+.arena-play .shade {
+  z-index: 3;
+}
+.arena-play .notice {
+  top: 19%;
+  max-width: 92vw;
+  white-space: normal;
+}
+.arena-map #world {
+  inset: 84px 0 84px;
+  height: calc(100% - 168px);
+  cursor: crosshair;
+}
+.arena-map {
+  background: linear-gradient(#08182e, #172844 50%, #08182e);
+}
+.arena-map .salvage-score {
+  top: 12px;
+}
+.arena-map .map-hud,
+.arena-map .touch-controls,
+.arena-map .speed-hud,
+.arena-map .countdown,
+.arena-map .notice,
+.arena-map .race-menu,
+.arena-map .cargo {
+  display: none;
+}
+.orders-bar {
+  display: flex;
+  top: auto;
+  left: 50%;
+  transform: translateX(-50%);
+  bottom: max(17px, env(safe-area-inset-bottom));
+  align-items: center;
+  justify-content: center;
+  gap: 12px;
+  width: 94%;
+}
+.orders-bar .btn {
+  font-size: 19px;
+  min-height: 44px;
+  padding: 10px 18px;
+}
+.orders-bar select {
+  width: auto;
+  max-width: 210px;
+  min-width: 0;
+}
+.bank-scores {
+  font: italic 800 40px/1 var(--heading);
+}
+@media (max-width: 900px), (max-height: 530px) {
+  .cargo {
+    min-width: 0;
+    padding: 9px 11px;
+  }
+  .cargo span {
+    font-size: 18px;
+  }
+  .cargo small,
+  .salvage-score small {
+    font-size: 11px;
+  }
+  .salvage-score {
+    font-size: 27px;
+  }
+  .salvage-score > div {
+    min-width: 80px;
+    padding: 9px 12px;
+    gap: 8px;
+  }
+  .salvage-score strong {
+    padding: 10px 13px;
+  }
+  .arena-play .notice {
+    font-size: 24px;
+  }
+  .arena-map #world {
+    inset: 65px 0 73px;
+    height: calc(100% - 138px);
+  }
+  .orders-bar span {
+    display: none;
+  }
+  .arena-play.touch .speed-hud strong {
+    font-size: 36px;
+  }
+  .arena-play .map-hud span {
+    font-size: 12px;
+  }
+}
+@media (max-width: 600px) {
+  .cargo {
+    top: calc(var(--pad) + 62px);
+  }
+  .arena-play .race-menu {
+    gap: 4px;
+  }
+  .arena-play .race-menu #latency {
+    display: none;
+  }
+  .arena-play .race-menu .icon-btn {
+    min-height: 39px;
+    width: 39px;
+    height: 39px;
+  }
+  .salvage-score {
+    font-size: 24px;
+  }
+  .salvage-score > div {
+    min-width: 0;
+    padding: 9px 9px;
+    gap: 6px;
+  }
+  .salvage-score small {
+    font-size: 10px;
+  }
+  .salvage-score strong {
+    padding: 11px 12px;
+  }
+  .arena-play .notice {
+    top: 25%;
+    font-size: 21px;
+  }
+  .orders-bar {
+    gap: 7px;
+  }
+  .orders-bar .btn {
+    padding-inline: 10px;
+  }
+  .arena-play.touch .map-hud {
+    max-width: 128px;
+  }
+  .arena-stage .stage-stats {
+    padding: 15px 8px;
+  }
+  .arena-options {
+    grid-template-columns: 1fr;
+  }
+}
+@media (max-width: 410px) {
+  .arena-play:not(.arena-map) .salvage-score {
+    left: var(--pad);
+    transform: skew(-9deg);
+  }
+}
+@media (max-height: 460px) {
+  .arena-map .salvage-score,
+  .arena-play .map-hud span {
+    display: none;
+  }
+  .arena-map #world {
+    inset: 0 0 60px;
+    height: calc(100% - 60px);
+  }
+  .orders-bar {
+    bottom: 8px;
+  }
+  .arena-play .map-hud {
+    bottom: 100px;
+  }
+}

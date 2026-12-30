@@ -1,0 +1,345 @@
+{
+  "name": "Apex Relay",
+  "strategy": "Three staggered lines with a modest inside bias. Boost at racing speed on open sections and ease off when a tight bend or a wide exit calls for it.",
+  "ships": [
+    {
+      "pace": 1,
+      "lane": 0,
+      "boost": false,
+      "rules": [
+        {
+          "if": [
+            "speed",
+            ">",
+            365
+          ],
+          "set": {
+            "boost": true
+          }
+        },
+        {
+          "if": [
+            "curve",
+            ">",
+            0.58
+          ],
+          "set": {
+            "boost": false
+          }
+        },
+        {
+          "if": [
+            "bend250",
+            ">",
+            0.21
+          ],
+          "set": {
+            "lane": 0.15
+          }
+        },
+        {
+          "if": [
+            "bend250",
+            "<",
+            -0.21
+          ],
+          "set": {
+            "lane": -0.15
+          }
+        },
+        {
+          "if": [
+            "bend100",
+            ">",
+            0.34
+          ],
+          "set": {
+            "pace": 0.91,
+            "boost": false
+          }
+        },
+        {
+          "if": [
+            "bend100",
+            "<",
+            -0.34
+          ],
+          "set": {
+            "pace": 0.91,
+            "boost": false
+          }
+        },
+        {
+          "if": [
+            "heading",
+            ">",
+            0.24
+          ],
+          "set": {
+            "boost": false
+          }
+        },
+        {
+          "if": [
+            "heading",
+            "<",
+            -0.24
+          ],
+          "set": {
+            "boost": false
+          }
+        },
+        {
+          "if": [
+            "offset",
+            ">",
+            0.78
+          ],
+          "set": {
+            "pace": 0.8,
+            "lane": 0,
+            "boost": false
+          }
+        },
+        {
+          "if": [
+            "offset",
+            "<",
+            -0.78
+          ],
+          "set": {
+            "pace": 0.8,
+            "lane": 0,
+            "boost": false
+          }
+        }
+      ]
+    },
+    {
+      "pace": 1,
+      "lane": -0.43,
+      "boost": false,
+      "rules": [
+        {
+          "if": [
+            "speed",
+            ">",
+            350
+          ],
+          "set": {
+            "boost": true
+          }
+        },
+        {
+          "if": [
+            "curve",
+            ">",
+            0.54
+          ],
+          "set": {
+            "boost": false
+          }
+        },
+        {
+          "if": [
+            "bend250",
+            ">",
+            0.21
+          ],
+          "set": {
+            "lane": -0.28
+          }
+        },
+        {
+          "if": [
+            "bend250",
+            "<",
+            -0.21
+          ],
+          "set": {
+            "lane": -0.55
+          }
+        },
+        {
+          "if": [
+            "bend100",
+            ">",
+            0.34
+          ],
+          "set": {
+            "pace": 0.9,
+            "boost": false
+          }
+        },
+        {
+          "if": [
+            "bend100",
+            "<",
+            -0.34
+          ],
+          "set": {
+            "pace": 0.92,
+            "boost": false
+          }
+        },
+        {
+          "if": [
+            "heading",
+            ">",
+            0.24
+          ],
+          "set": {
+            "boost": false
+          }
+        },
+        {
+          "if": [
+            "heading",
+            "<",
+            -0.24
+          ],
+          "set": {
+            "boost": false
+          }
+        },
+        {
+          "if": [
+            "offset",
+            ">",
+            0.78
+          ],
+          "set": {
+            "pace": 0.8,
+            "lane": -0.28,
+            "boost": false
+          }
+        },
+        {
+          "if": [
+            "offset",
+            "<",
+            -0.78
+          ],
+          "set": {
+            "pace": 0.8,
+            "lane": -0.28,
+            "boost": false
+          }
+        }
+      ]
+    },
+    {
+      "pace": 1,
+      "lane": 0.43,
+      "boost": false,
+      "rules": [
+        {
+          "if": [
+            "speed",
+            ">",
+            350
+          ],
+          "set": {
+            "boost": true
+          }
+        },
+        {
+          "if": [
+            "curve",
+            ">",
+            0.54
+          ],
+          "set": {
+            "boost": false
+          }
+        },
+        {
+          "if": [
+            "bend250",
+            ">",
+            0.21
+          ],
+          "set": {
+            "lane": 0.55
+          }
+        },
+        {
+          "if": [
+            "bend250",
+            "<",
+            -0.21
+          ],
+          "set": {
+            "lane": 0.28
+          }
+        },
+        {
+          "if": [
+            "bend100",
+            ">",
+            0.34
+          ],
+          "set": {
+            "pace": 0.92,
+            "boost": false
+          }
+        },
+        {
+          "if": [
+            "bend100",
+            "<",
+            -0.34
+          ],
+          "set": {
+            "pace": 0.9,
+            "boost": false
+          }
+        },
+        {
+          "if": [
+            "heading",
+            ">",
+            0.24
+          ],
+          "set": {
+            "boost": false
+          }
+        },
+        {
+          "if": [
+            "heading",
+            "<",
+            -0.24
+          ],
+          "set": {
+            "boost": false
+          }
+        },
+        {
+          "if": [
+            "offset",
+            ">",
+            0.78
+          ],
+          "set": {
+            "pace": 0.8,
+            "lane": 0.28,
+            "boost": false
+          }
+        },
+        {
+          "if": [
+            "offset",
+            "<",
+            -0.78
+          ],
+          "set": {
+            "pace": 0.8,
+            "lane": 0.28,
+            "boost": false
+          }
+        }
+      ]
+    }
+  ]
+}

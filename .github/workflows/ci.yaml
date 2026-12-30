@@ -2,34 +2,44 @@ name: CI
 
 on:
   push:
-    branches:
-      - main
+    branches: [main, astra-redo]
   pull_request:
-    branches:
-      - main
+    branches: [main]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
 
 jobs:
-  rust:
-    name: Rust format, lint, and test
+  game:
+    name: Rust, WebAssembly and multiplayer
     runs-on: ubuntu-latest
+    timeout-minutes: 25
     steps:
-      - uses: actions/checkout@v4
-      - name: Cache
-        uses: actions/cache@v4
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
         with:
-          path: |
-            ~/.cargo/bin/
-            ~/.cargo/registry/index/
-            ~/.cargo/registry/cache/
-            ~/.cargo/git/db/
-            target/
-          key: ${{ runner.os }}-cargo-test-${{ hashFiles('**/Cargo.toml') }}
-
-      - uses: actions-rs/toolchain@v1
-        with:
-          toolchain: stable
-      - name: Install Dependencies
-        run: sudo apt-get update; sudo apt-get install --no-install-recommends libasound2-dev libudev-dev
-      - run: cargo fmt -- --check
-
-      - run: cargo test
+          node-version: 24
+          cache: npm
+      - run: |
+          rustup toolchain install stable --profile minimal --component clippy,rustfmt --target wasm32-unknown-unknown
+          rustup default stable
+      - uses: Swatinem/rust-cache@v2
+      - run: npm ci
+      - run: npm run format:check
+      - run: cargo fmt --all --check
+      - run: cargo clippy --workspace --all-targets --locked -- -D warnings
+      - run: cargo test --workspace --locked
+      - run: cargo build --locked --bin spacerace-server
+      - name: Install wasm-pack
+        run: cargo install wasm-pack --locked --version 0.15.2
+      - run: npm run build
+      - run: npm test
+      - name: Replay both agent competitions
+        run: npm run season:check
+      - run: npx playwright install --with-deps chromium
+      - run: npm run test:browser
+      - run: npm run test:editor

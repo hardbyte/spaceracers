@@ -1,0 +1,325 @@
+/**
+ * Build: npm run build && cargo build --locked --bin spacerace-server
+ * Run:   CHROME_CHANNEL=chrome node tests/arena-play.mjs
+ * CI can omit CHROME_CHANNEL to use Playwright's Chromium.
+ */
+import assert from 'node:assert/strict'
+import { spawn } from 'node:child_process'
+import { once } from 'node:events'
+import { existsSync } from 'node:fs'
+import { resolve } from 'node:path'
+import { createInterface } from 'node:readline'
+import { setTimeout as delay } from 'node:timers/promises'
+import { fileURLToPath, pathToFileURL } from 'node:url'
+import { chromium } from 'playwright'
+
+const repo = fileURLToPath(new URL('..', import.meta.url))
+const timeout = 20_000
+const circuit = 'Drift Harbour'
+const button = (page, name) => page.getByRole('button', { name, exact: true })
+const screen = (page, name) => page.waitForFunction((value) => document.body.dataset.screen === value, name)
+
+async function startServer() {
+  const executable = `spacerace-server${process.platform === 'win32' ? '.exe' : ''}`
+  const binary = process.env.SERVER_BINARY
+    ? resolve(process.env.SERVER_BINARY)
+    : ['release', 'debug'].map((profile) => resolve(repo, 'target', profile, executable)).find(existsSync)
+  assert.ok(
+    binary,
+    'Build the server with cargo build --locked --bin spacerace-server, or set SERVER_BINARY.',
+  )
+  const child = spawn(binary, [], {
+    cwd: repo,
+    env: { ...process.env, BIND_ADDR: '127.0.0.1:0', WEB_ROOT: resolve(repo, 'web') },
+    stdio: ['ignore', 'pipe', 'inherit'],
+  })
+  const output = createInterface({ input: child.stdout })
+  const signal = AbortSignal.timeout(10_000)
+  try {
+    const url = await Promise.race([
+      once(output, 'line', { signal }).then(([line]) => line.match(/http:\/\/127\.0\.0\.1:\d+/)?.[0]),
+      once(child, 'exit', { signal }).then(([code]) => {
+        throw Error(`Server exited with code ${code}.`)
+      }),
+    ])
+    assert.ok(url, 'The server announced its loopback address.')
+    return { url, stop: () => child.kill() }
+  } catch (error) {
+    child.kill()
+    throw error
+  } finally {
+    output.close()
+  }
+}
+
+async function until(read, label, ms = timeout) {
+  const deadline = Date.now() + ms
+  do {
+    const found = read()
+    if (found) return found
+    await delay(50)
+  } while (Date.now() < deadline)
+  assert.fail(`Timed out waiting for ${label}.`)
+}
+
+async function load(context, url, label, issues) {
+  const page = await context.newPage()
+  page.setDefaultTimeout(timeout)
+  page.on('pageerror', (error) => issues.push(`${label}: ${error.message}`))
+  page.on('console', (event) => {
+    if (event.type() === 'error') issues.push(`${label}: ${event.text()}`)
+  })
+  await page.goto(url)
+  await screen(page, 'home')
+  await page.evaluate(async () => {
+    const engine = await import(new URL('pkg/engine.js', location.href).href)
+    await engine.default()
+  })
+  return page
+}
+
+async function salvage(page) {
+  await button(page, 'Salvage').click()
+  await screen(page, 'salvage')
+}
+
+async function flightTarget(page, target, keyboard = false) {
+  if (keyboard) await page.keyboard.press('m')
+  else await button(page, 'Tactical map').click()
+  const choice = page.getByRole('combobox', { name: 'Flight target' })
+  await choice.waitFor()
+  await choice.selectOption(String(target))
+  await button(page, 'Go').click()
+  await choice.waitFor({ state: 'hidden' })
+}
+
+async function solo(browser, url, issues) {
+  const context = await browser.newContext({
+    viewport: { width: 1280, height: 800 },
+    reducedMotion: 'reduce',
+  })
+  try {
+    const page = await load(context, url, 'solo', issues)
+    await salvage(page)
+    await button(page, 'Launch squad').click()
+    await screen(page, 'race')
+    await page.getByLabel(`${circuit} arena`, { exact: true }).waitFor()
+    await flightTarget(page, 2, true)
+    await page.getByText('Auto · Signal 3', { exact: true }).waitFor()
+    await page.getByText('Auto · Return home', { exact: true }).waitFor({ timeout: 30_000 })
+    await page.getByText(/^Core · [1-5] pts$/).waitFor()
+    await page
+      .getByRole('status')
+      .filter({ hasText: /\+[1-5] banked/ })
+      .waitFor({ timeout: 30_000 })
+    assert.equal(await page.locator('#cargo').textContent(), 'Empty')
+    assert.ok(
+      Number(await page.locator('#score0').textContent()) > 0,
+      'The allied score includes banked cargo.',
+    )
+
+    await button(page, 'Game menu').click()
+    await page.getByRole('heading', { name: 'Paused', exact: true }).waitFor()
+    const clock = page.locator('#arena-clock')
+    const paused = await clock.textContent()
+    await delay(1300)
+    assert.equal(await clock.textContent(), paused, 'The solo clock stops while the menu is open.')
+    await button(page, 'Resume').click()
+    await page.waitForFunction((text) => document.querySelector('#arena-clock')?.textContent !== text, paused)
+    await page.keyboard.press('Escape')
+    await button(page, 'Restart round').click()
+    assert.equal(await page.locator('#arena-clock').textContent(), '1:30')
+    assert.equal(await page.locator('#score0').textContent(), '0')
+    assert.equal(await page.locator('#score1').textContent(), '0')
+    await button(page, 'Game menu').click()
+    await button(page, 'Salvage setup').click()
+    console.log('✓ Solo tactical flight picks up cargo, banks it, pauses, resumes and restarts.')
+
+    await button(page, 'Arena editor').click()
+    await screen(page, 'arena-editor')
+    const name = page.getByRole('textbox', { name: 'Name', exact: true })
+    const round = page.getByRole('spinbutton', { name: 'Round · seconds', exact: true })
+    await name.fill('Playwright Salvage')
+    await round.fill('70')
+    await round.press('Tab')
+    await page.getByText(/Ready for salvage/).waitFor()
+    await button(page, 'Test arena').click()
+    await screen(page, 'race')
+    await page.getByLabel('Playwright Salvage arena', { exact: true }).waitFor()
+    assert.equal(await page.locator('#arena-clock').textContent(), '1:10')
+    await button(page, 'Game menu').click()
+    await button(page, 'Back to editor').click()
+    await screen(page, 'arena-editor')
+    assert.equal(await name.inputValue(), 'Playwright Salvage')
+    assert.equal(await round.inputValue(), '70')
+    assert.match(await page.locator('[data-ae-dirty]').textContent(), /UNSAVED/)
+    console.log('✓ Testing a draft returns to the editor with its unsaved name and round duration.')
+  } finally {
+    await context.close()
+  }
+}
+
+function observeSocket(page) {
+  const sent = [],
+    received = []
+  page.on('websocket', (socket) => {
+    socket.on('framesent', ({ payload }) => sent.push(JSON.parse(String(payload))))
+    socket.on('framereceived', ({ payload }) => received.push(JSON.parse(String(payload))))
+  })
+  return {
+    sent,
+    received,
+    wait: (type, predicate = () => true) =>
+      until(
+        () => received.findLast((packet) => packet.type === type && predicate(packet)),
+        `${type} over WebSocket`,
+      ),
+  }
+}
+
+async function multiplayer(browser, url, issues) {
+  const hostContext = await browser.newContext({ reducedMotion: 'reduce' })
+  const guestContext = await browser.newContext({ reducedMotion: 'reduce' })
+  try {
+    const [host, guest] = await Promise.all([
+      load(hostContext, url, 'host', issues),
+      load(guestContext, url, 'guest', issues),
+    ])
+    const hostSocket = observeSocket(host),
+      guestSocket = observeSocket(guest)
+    await salvage(host)
+    await button(host, 'Host room').click()
+    await button(host, 'Create room').click()
+    const created = await hostSocket.wait('lobby')
+    assert.equal(created.arena.name, circuit)
+    assert.match(created.code, /^[A-Z0-9]{6}$/)
+
+    await button(guest, 'Multiplayer').click()
+    await guest.getByRole('textbox', { name: 'Pilot name' }).fill('Salvage Guest')
+    await guest.getByRole('textbox', { name: 'Room code' }).fill(created.code)
+    await button(guest, 'Join').click()
+    const [hostLobby, guestLobby] = await Promise.all([
+      hostSocket.wait('lobby', (p) => p.players.length === 2),
+      guestSocket.wait('lobby', (p) => p.players.length === 2),
+    ])
+    assert.deepEqual(hostLobby.players, guestLobby.players)
+    assert.equal(guestLobby.players[1].id, guestLobby.you)
+    assert.equal(guestLobby.players[1].name, 'Salvage Guest')
+
+    await button(host, 'Start round').click()
+    await Promise.all([screen(host, 'race'), screen(guest, 'race')])
+    const before = await guestSocket.wait('arenaState', ({ state }) => state.tick >= 25)
+    assert.equal(before.state.ships.length, 6)
+    assert.equal(before.state.ships[1].target, -2)
+    await guest.bringToFront()
+    await guest.keyboard.down('w')
+    let manual
+    try {
+      manual = await hostSocket.wait('arenaState', ({ state }) => {
+        const ship = state.ships[1]
+        const start = before.state.ships[1]
+        return (
+          state.tick > before.state.tick &&
+          ship.target === -2 &&
+          Math.hypot(ship.x - start.x, ship.y - start.y) > 40
+        )
+      })
+    } finally {
+      await guest.keyboard.up('w')
+    }
+    assert.ok(guestSocket.sent.some((packet) => packet.type === 'input' && packet.throttle === 1))
+
+    await flightTarget(guest, -1)
+    const homing = await hostSocket.wait(
+      'arenaState',
+      ({ state }) => state.tick > manual.state.tick && state.ships[1].target === -1,
+    )
+    assert.ok(guestSocket.sent.some((packet) => packet.type === 'input' && packet.target === -1))
+    await host.bringToFront()
+    await flightTarget(host, 2)
+    const commanded = await guestSocket.wait('arenaState', ({ state }) => state.ships[0].target === 2)
+    assert.ok(hostSocket.sent.some((packet) => packet.type === 'input' && packet.target === 2))
+
+    await guestContext.close()
+    const disconnected = await hostSocket.wait('lobby', (packet) => packet.players[1]?.connected === false)
+    assert.equal(disconnected.players[1].id, guestLobby.you)
+    const takeover = await hostSocket.wait('arenaState', ({ state }) => {
+      const ship = state.ships[1]
+      return (
+        state.tick > Math.max(homing.state.tick, commanded.state.tick) &&
+        ship.target >= 0 &&
+        Math.hypot(ship.vx, ship.vy) > 80
+      )
+    })
+    assert.equal(takeover.state.ships.length, 6)
+    assert.equal(takeover.done, false)
+    assert.deepEqual(
+      [...hostSocket.received, ...guestSocket.received].filter((packet) => packet.type === 'error'),
+      [],
+    )
+    await button(host, 'Game menu').click()
+    await button(host, 'Leave room').click()
+    await screen(host, 'online')
+    console.log(
+      '✓ Two WebSocket pilots fly manually and tactically. A disconnected slot stays in play under its bot.',
+    )
+  } finally {
+    await Promise.all([hostContext.close(), guestContext.close()])
+  }
+}
+
+async function touch(browser, url, issues) {
+  const context = await browser.newContext({
+    viewport: { width: 390, height: 844 },
+    isMobile: true,
+    hasTouch: true,
+    reducedMotion: 'reduce',
+  })
+  try {
+    const page = await load(context, url, 'touch', issues)
+    await salvage(page)
+    await button(page, 'Launch squad').tap()
+    await screen(page, 'race')
+    const thrust = button(page, 'Thrust')
+    await thrust.waitFor()
+    await page.waitForFunction(() => document.querySelector('#arena-clock')?.textContent !== '1:30')
+    const box = await thrust.boundingBox()
+    assert.ok(box)
+    const cdp = await context.newCDPSession(page)
+    await cdp.send('Input.dispatchTouchEvent', {
+      type: 'touchStart',
+      touchPoints: [{ x: box.x + box.width / 2, y: box.y + box.height / 2 }],
+    })
+    try {
+      await page.waitForFunction(() => Number(document.querySelector('#speed')?.textContent) > 75)
+    } finally {
+      await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] })
+    }
+    await button(page, 'Tactical map').tap()
+    await page.getByRole('combobox', { name: 'Flight target' }).waitFor()
+    await button(page, 'Close map').tap()
+    console.log('✓ Touch thrust moves the ship and the tactical map opens and closes on mobile.')
+  } finally {
+    await context.close()
+  }
+}
+
+export async function arenaPlay(browser, url) {
+  const issues = []
+  await solo(browser, url, issues)
+  await multiplayer(browser, url, issues)
+  await touch(browser, url, issues)
+  assert.deepEqual(issues, [], 'Browser errors during Salvage gameplay')
+}
+
+if (process.argv[1] && pathToFileURL(resolve(process.argv[1])).href === import.meta.url) {
+  const server = await startServer()
+  let browser
+  try {
+    browser = await chromium.launch({ channel: process.env.CHROME_CHANNEL || undefined })
+    await arenaPlay(browser, server.url)
+  } finally {
+    await browser?.close()
+    server.stop()
+  }
+}

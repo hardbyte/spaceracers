@@ -1,2 +1,8 @@
 /target
 .aider*
+/web/pkg/
+/node_modules/
+/output/
+/.playwright-cli/
+/test-results/
+.DS_Store

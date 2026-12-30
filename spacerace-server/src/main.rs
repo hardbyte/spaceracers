@@ -1,79 +1,14 @@
-mod app_state;
-mod game_state;
+use std::{env, io, path::PathBuf};
 
-mod components;
-mod game_logic;
-mod map;
-mod network;
-mod physics;
-mod telemetry;
-mod tests;
+use tokio::net::TcpListener;
 
-mod control;
-
-mod graphics_plugin;
-mod lobby_graphics_plugin;
-mod particle_effects;
-
-use app_state::AppState;
-use map::{check_maps_loaded, load_maps, Map, MapAssetLoader};
-
-use bevy::prelude::*;
-
-use bevy_tokio_tasks::TokioTasksPlugin;
-use opentelemetry::global;
-use serde::{Deserialize, Serialize};
-
-use graphics_plugin::GraphicsPlugin;
-
-use game_logic::ServerState;
-
-fn main() {
-    telemetry::init();
-
-    let app_state = AppState::new();
-    info!("Starting Bevy application");
-
-    // Bevy application - at least during development needs to run in the main thread
-    // because it opens a window and runs an EventLoop.
-    let mut app = App::new();
-
-    app.insert_resource(app_state)
-        .add_plugins(TokioTasksPlugin::default())
-        .add_plugins(physics::DriftPhysicsPlugin)
-        .add_plugins(network::NetworkPlugin)
-        .add_plugins(control::ControlPlugin);
-
-    #[cfg(feature = "ui")]
-    {
-        app.add_plugins(DefaultPlugins.set(WindowPlugin {
-            primary_window: Some(Window {
-                //resolution: bevy::window::WindowResolution::new(1000., 1000.),
-                title: "SpaceRacers".to_string(),
-                ..default()
-            }),
-            ..default()
-        }));
-    }
-
-    #[cfg(not(feature = "ui"))]
-    {
-        app.add_plugins(MinimalPlugins);
-        app.add_plugins(bevy::state::app::StatesPlugin);
-    }
-
-    app.add_plugins(game_logic::GameLogicPlugin)
-        .add_plugins(GraphicsPlugin)
-        .init_asset::<Map>()
-        .init_asset_loader::<MapAssetLoader>()
-        .add_systems(Startup, load_maps)
-        .add_systems(
-            Update,
-            check_maps_loaded.run_if(in_state(ServerState::Loading)),
-        )
-        .run();
-
-    info!("Shutting down...");
-
-    global::shutdown_tracer_provider();
+#[tokio::main]
+async fn main() -> io::Result<()> {
+    let address = env::var("BIND_ADDR").unwrap_or_else(|_| "127.0.0.1:5000".into());
+    let web_root = env::var_os("WEB_ROOT")
+        .map(PathBuf::from)
+        .unwrap_or_else(|| PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../web"));
+    let listener = TcpListener::bind(address).await?;
+    println!("SpaceRacers listening on http://{}", listener.local_addr()?);
+    spacerace_server::serve(listener, web_root).await
 }

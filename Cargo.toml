@@ -1,7 +1,17 @@
 [workspace]
-resolver = "2"
-members = [
-    "spacerace-server",
-    "spacerace-client",
-]
+resolver = "3"
+members = ["spacerace-core", "spacerace-server", "spacerace-wasm"]
+default-members = ["spacerace-server"]
 
+[workspace.package]
+version = "0.2.0"
+edition = "2024"
+publish = false
+
+[profile.release]
+lto = "thin"
+codegen-units = 1
+strip = true
+
+[profile.release.package.spacerace-wasm]
+opt-level = "s"

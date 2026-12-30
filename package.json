@@ -1,0 +1,23 @@
+{
+  "name": "spaceracers",
+  "version": "0.2.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "build": "wasm-pack build spacerace-wasm --release --target web --out-dir ../web/pkg --out-name engine --no-pack -- --locked",
+    "start": "npm run build && cargo run --locked --bin spacerace-server",
+    "test": "node --test tests/*.test.js",
+    "season": "node scripts/season.mjs && node scripts/cup.mjs",
+    "season:check": "node scripts/season.mjs --check && node scripts/cup.mjs --check",
+    "duel": "node scripts/duel.mjs",
+    "salvage": "node scripts/salvage.mjs",
+    "test:browser": "node tests/browser.mjs",
+    "test:editor": "node tests/arena-editor.mjs",
+    "format:check": "prettier --check \"web/**/*.{css,html,js}\" \"scripts/**/*.mjs\" \"tests/**/*.{js,mjs}\" \"examples/**/*.mjs\"",
+    "format": "prettier --write \"web/**/*.{css,html,js}\" \"scripts/**/*.mjs\" \"tests/**/*.{js,mjs}\" \"examples/**/*.mjs\""
+  },
+  "devDependencies": {
+    "playwright": "1.66.1",
+    "prettier": "3.10.3"
+  }
+}
