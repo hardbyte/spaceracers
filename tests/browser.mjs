@@ -12,7 +12,7 @@
  * CHROME_CHANNEL selects an installed Chrome channel instead of bundled Chromium.
  * BROWSER_ENGINE=webkit or firefox selects another installed Playwright engine.
  * PLAYWRIGHT_BROWSERS_PATH can select a local browser bundle directory.
- * BROWSER_SCOPE=league, game, classic, arena, cup, blood, starter or finish selects a section (default: all).
+ * BROWSER_SCOPE=league, game, learn, classic, arena, cup, blood, starter or finish selects a section (default: all).
  * The finish scope runs the two-browser race, rematch and host migration.
  * BROWSER_ARTIFACT_DIR optionally saves screenshots when an assertion fails.
  * This script uses fresh isolated profiles and never changes the user's browser.
@@ -435,6 +435,57 @@ async function mobile(url) {
   )
   try {
     const page = watch(await context.newPage(), 'mobile')
+    const button = (name) => page.getByRole('button', { name, exact: true })
+    const steeringMode = page.locator('select[name="steering"]')
+    const pad = page.locator('.steer-pad[data-steer]')
+    const launchTrial = async () => {
+      await menu(page, 'Quick race').click()
+      await button('Time trial').click()
+      await screen(page, 'setup')
+      await noOverflow(page, 'Mobile setup')
+      await button('Start race').click()
+      await screen(page, 'race')
+      await noOverflow(page, 'Mobile race')
+    }
+    const steer = async () => {
+      const box = await pad.boundingBox()
+      assert.ok(box && box.width >= 40 && box.height >= 40, 'Steering needs a usable touch target')
+      return { x: box.x + box.width / 2, y: box.y + box.height / 2, travel: box.width / 2 + 7 }
+    }
+    const watchRaceInput = () =>
+      page.evaluate(async () => {
+        const { Simulation } = await import(new URL('pkg/engine.js', location.href).href)
+        const step = Simulation.prototype.step
+        const laneInput = Simulation.prototype.laneInput
+        Simulation.prototype.step = function (player, turn, throttle, boost, reset) {
+          window.raceTestInput = { turn, throttle }
+          return step.call(this, player, turn, throttle, boost, reset)
+        }
+        Simulation.prototype.laneInput = function (player, lane) {
+          window.raceTestLane = lane
+          return laneInput.call(this, player, lane)
+        }
+      })
+    // Easy steer chooses a lane. The course controller can turn or brake
+    // while following it, even when the pilot holds the pad at its centre.
+    const waitForLane = (direction) =>
+      page.waitForFunction(
+        (direction) => (direction === 0 ? window.raceTestLane === 0 : direction * window.raceTestLane > 0.1),
+        direction,
+      )
+    const waitForDrive = (direction, thrust) =>
+      page.waitForFunction(
+        ([direction, thrust]) => {
+          const input = window.raceTestInput
+          return (
+            input &&
+            (direction === 0 ? input.turn === 0 : direction * input.turn > 0.1) &&
+            (thrust ? input.throttle > 0 : input.throttle === 0)
+          )
+        },
+        [direction, thrust],
+      )
+
     await boot(page, url)
     await noOverflow(page, 'Mobile home')
     await menu(page, 'Ship hangar').click()
@@ -446,33 +497,115 @@ async function mobile(url) {
     await action(page, 'save').scrollIntoViewIfNeeded()
     assert.ok(await action(page, 'save').isVisible(), 'Mobile editor save control must be reachable')
     await action(page, 'back').click()
-    await menu(page, 'Quick race').click()
-    await page.getByRole('button', { name: 'Time trial', exact: true }).click()
-    await noOverflow(page, 'Mobile setup')
-    await page.getByRole('button', { name: 'Start race', exact: true }).click()
-    await screen(page, 'race')
-    await noOverflow(page, 'Mobile race')
-    const thrust = page.getByRole('button', { name: 'Thrust', exact: true })
-    await thrust.waitFor({ state: 'visible' })
+    await watchRaceInput()
+    await launchTrial()
+    await pad.waitFor()
+    assert.equal(await button('Turn left').count(), 0, 'Drag steering is the default')
+    assert.equal(await button('Thrust').count(), 0, 'Drag steering does not need a second finger to fly')
+    const { x, y, travel } = await steer()
+    const touch = await holdControl(page, { x, y })
+    try {
+      await waitForLane(0)
+      await page.waitForFunction(() => Number(document.querySelector('#speed')?.textContent) > 35)
+      await touch.move(x + travel, y)
+      await waitForLane(1)
+      await touch.move(x - travel / 2, y)
+      await waitForLane(-1)
+      assert.ok(await pad.evaluate((element) => element.classList.contains('held')))
+    } finally {
+      await touch.release()
+    }
+    await waitForDrive(0, false)
+    await page.locator('.steer-pad.held').waitFor({ state: 'hidden' })
+
+    const canvas = page.locator('#world')
+    const field = await canvas.boundingBox()
+    const start = { x: field.x + field.width / 2, y: field.y + field.height / 2 }
+    const cancelled = await holdControl(page, start)
+    try {
+      await cancelled.move(start.x + travel / 2, start.y)
+      await waitForLane(1)
+      await cancelled.cancel()
+      await waitForDrive(0, false)
+    } finally {
+      await cancelled.release()
+    }
+    await page.locator('.steer-pad.held').waitFor({ state: 'hidden' })
+    await pause(page).click()
+    await button('Race setup').click()
+    await screen(page, 'setup')
+    console.log(`✓ Mobile layouts and race steering work with a continuous ${touch.type.toLowerCase()} drag`)
+
+    await button('Classic').click()
+    await page.getByRole('combobox', { name: 'Circuit', exact: true }).selectOption({ label: 'Starmap' })
+    await button('Start race').click()
+    await screen(page, 'classic')
+    await button('Restart trial').waitFor()
+    await page.waitForFunction(() => document.querySelector('[data-classic="reset"]')?.disabled === false)
+    await noOverflow(page, 'Mobile Classic')
+    const classicPoint = await steer()
+    const classicTouch = await holdControl(page, classicPoint)
+    try {
+      await classicTouch.move(classicPoint.x + 30, classicPoint.y - 30)
+      await page.waitForFunction(
+        () => document.querySelector('[data-classic="time"]')?.textContent !== '00:00.000',
+      )
+    } finally {
+      await classicTouch.release()
+    }
+    await page.locator('.steer-pad.held').waitFor({ state: 'hidden' })
+    await button('Back to Classic courses').click()
+    await screen(page, 'setup')
+    await button('Back').click()
+    await screen(page, 'home')
+    console.log('✓ Mobile Classic launches with drag steering')
+
+    await button('Settings').click()
+    assert.equal(await steeringMode.inputValue(), 'drag')
+    await steeringMode.selectOption('buttons')
+    await button('Done').click()
+    await boot(page, url)
+    await watchRaceInput()
+    await button('Settings').click()
+    assert.equal(
+      await steeringMode.inputValue(),
+      'buttons',
+      'Button steering persists after loading the page',
+    )
+    await button('Done').click()
+    await launchTrial()
+    assert.equal(await pad.count(), 0, 'Button steering replaces the drag pad')
+    for (const [name, direction] of [
+      ['Turn left', -1],
+      ['Turn right', 1],
+    ]) {
+      const arrow = button(name)
+      await arrow.waitFor()
+      const { x, y, width, height } = await arrow.boundingBox()
+      const held = await holdControl(page, { x: x + width / 2, y: y + height / 2 })
+      try {
+        await waitForDrive(direction, false)
+      } finally {
+        await held.release()
+      }
+      await waitForDrive(0, false)
+    }
+    const thrust = button('Thrust')
+    await thrust.waitFor()
     const box = await thrust.boundingBox()
     assert.ok(box && box.width >= 40 && box.height >= 40, 'Thrust needs a usable touch target')
-    const touch = await holdControl(page, { x: box.x + box.width / 2, y: box.y + box.height / 2 })
+    const pedal = await holdControl(page, { x: box.x + box.width / 2, y: box.y + box.height / 2 })
     try {
       await page.waitForFunction(() => Number(document.querySelector('#speed')?.textContent) > 35)
       assert.ok(
         await thrust.evaluate((button) => button.classList.contains('held')),
-        `${touch.type} must hold thrust`,
+        `${pedal.type} must hold thrust`,
       )
     } finally {
-      await touch.release()
+      await pedal.release()
     }
     await page.waitForFunction(() => !document.querySelector('.touch-controls .held'))
-    await pause(page).click()
-    await page.getByRole('button', { name: 'Race setup', exact: true }).click()
-    await screen(page, 'setup')
-    console.log(
-      `✓ Mobile home/hangar/editor/setup/race fit the viewport; ${touch.type.toLowerCase()} thrust works`,
-    )
+    console.log('✓ Original touch steering persists after reloading and its Thrust button works')
   } finally {
     await context.close()
   }
@@ -679,6 +812,102 @@ async function league(url) {
   }
 }
 
+async function firstLap(url) {
+  const context = await browser.newContext(mobileOptions(browser, { viewport: { width: 390, height: 844 } }))
+  try {
+    const page = watch(await context.newPage(), 'first-lap')
+    const pad = page.locator('.steer-pad')
+    const grab = async () => {
+      await pad.waitFor()
+      const box = await pad.boundingBox()
+      const x = box.x + box.width / 2,
+        y = box.y + box.height / 2
+      const touch = await holdControl(page, { x, y })
+      return { slide: (dx, dy = 0) => touch.move(x + dx, y + dy), release: touch.release }
+    }
+    await page.goto(new URL('#first-lap', url).href)
+    await screen(page, 'race')
+    await noOverflow(page, 'First lap')
+    assert.equal(await page.locator('#elapsed').textContent(), '00:00.000')
+    const finger = await grab()
+    try {
+      // Respond only to the hints that a pilot can see. The finger stays
+      // down while crossing the middle of the pad four times.
+      for (const [index, hint] of ['Centre', 'Left', 'Right', 'Left', 'Right'].entries()) {
+        await page.locator('#clock-note').filter({ hasText: hint }).waitFor()
+        if (index) await finger.slide(hint === 'Left' ? -50 : 50)
+        await page.waitForFunction(
+          (count) => Number(document.querySelector('#position').textContent) === count,
+          index + 1,
+        )
+      }
+      await page.getByRole('heading', { name: 'First lap complete!' }).waitFor()
+      assert.equal(await page.locator('.star-result').getAttribute('aria-label'), '5 of 5 stars')
+      assert.equal(await page.locator('.steer-pad.held').count(), 0)
+    } finally {
+      await finger.release()
+    }
+    await page.locator('#exit').tap()
+    await page.getByRole('button', { name: 'Try your first lap' }).tap()
+    await screen(page, 'race')
+    assert.equal(await page.locator('#position').textContent(), '0')
+    const retry = await grab()
+    try {
+      await page.waitForFunction(() => Number(document.querySelector('#speed').textContent) > 50)
+    } finally {
+      await retry.release()
+    }
+    await page.getByText('Hold to keep flying', { exact: true }).waitFor()
+    const stopped = await page.locator('#elapsed').textContent()
+    await page.evaluate(
+      () => new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve))),
+    )
+    assert.equal(await page.locator('#elapsed').textContent(), stopped, 'Lifting pauses practice')
+    const resume = await grab()
+    try {
+      await page.waitForFunction((time) => document.querySelector('#elapsed').textContent !== time, stopped)
+    } finally {
+      await resume.release()
+    }
+    console.log('✓ One continuous drag collects all five stars using the on-screen cues')
+
+    for (const [id, name] of [
+      ['sydney', 'Sydney Harbour'],
+      ['swish', 'Swish'],
+    ]) {
+      await page.goto('about:blank')
+      if (id === 'swish') await page.setViewportSize({ width: 844, height: 390 })
+      await page.goto(new URL('#classic/' + id, url).href)
+      await page.getByRole('heading', { name, exact: true }).waitFor()
+      await page.waitForFunction(() => document.querySelector('[data-classic="reset"]')?.disabled === false)
+      await noOverflow(page, name)
+      const follow = page.getByRole('button', { name: 'Follow ship' })
+      assert.equal(await follow.getAttribute('aria-pressed'), 'true')
+      await follow.tap()
+      assert.equal(await follow.getAttribute('aria-pressed'), 'false')
+      await follow.tap()
+      const control = await grab()
+      try {
+        await control.slide(id === 'sydney' ? -12 : 25, -27)
+        await page.waitForFunction(
+          () => document.querySelector('[data-classic=time]').textContent > '00:00.100',
+        )
+      } finally {
+        await control.release()
+      }
+      await page.getByRole('button', { name: 'Back to Classic courses' }).tap()
+      await screen(page, 'setup')
+      assert.equal(await page.locator('#course option:checked').textContent(), name)
+    }
+    console.log('✓ Sydney Harbour and Swish open directly, follow the ship and accept touch steering')
+  } catch (error) {
+    await artifacts()
+    throw error
+  } finally {
+    await context.close()
+  }
+}
+
 async function classic(page) {
   await menu(page, 'Quick race').click()
   await page.getByRole('button', { name: 'Classic', exact: true }).click()
@@ -705,8 +934,10 @@ async function classic(page) {
 
 try {
   assert.ok(
-    ['all', 'game', 'league', 'finish', 'arena', 'cup', 'blood', 'starter', 'classic'].includes(scope),
-    'BROWSER_SCOPE must be all, game, league, finish, arena, cup, blood, starter or classic',
+    ['all', 'game', 'learn', 'league', 'finish', 'arena', 'cup', 'blood', 'starter', 'classic'].includes(
+      scope,
+    ),
+    'BROWSER_SCOPE must be all, game, learn, league, finish, arena, cup, blood, starter or classic',
   )
   const url = await serverURL()
   await waitForServer(url)
@@ -724,6 +955,7 @@ try {
     await mobile(url)
   }
   if (scope === 'finish') await rooms(url)
+  if (scope === 'all' || scope === 'learn') await firstLap(url)
   if (scope === 'all' || scope === 'classic') {
     const { classicPlay } = await import('./classic-play.mjs')
     await classicPlay(browser, url)

@@ -16,8 +16,19 @@ fn main() {
     println!("cargo:rerun-if-changed=build.rs");
     let root = PathBuf::from(std::env::var_os("CARGO_MANIFEST_DIR").unwrap());
     let mut code = String::from(
-        "// Generated from the original TMX geometry by build.rs.\nfn embedded_map(course: ClassicCourse) -> ClassicMap {\nmatch course {\n",
+        "// Generated from the original TMX geometry by build.rs.
+struct EmbeddedClassicMap {
+    width: f32,
+    height: f32,
+    gravity: f32,
+    heading: f32,
+    start: &'static [[f32; 2]],
+    finish: &'static [[f32; 2]],
+    walls: &'static [&'static [[f32; 2]]],
+}
+",
     );
+    let mut select = String::new();
     for (variant, id, heading, skin, ship) in [
         (
             "Starmap",
@@ -34,6 +45,14 @@ fn main() {
             "christchurch.png",
             "jetboat.png",
         ),
+        ("Sydney", "sydney", -1.95_f64, "sydney.svg", "spaceship.png"),
+        (
+            "Swish",
+            "swish",
+            -0.74_f64,
+            "testmap_skin.png",
+            "spaceship.png",
+        ),
     ] {
         let relative = format!("../web/classic-assets/maps/{id}.tmx");
         println!("cargo:rerun-if-changed={relative}");
@@ -41,7 +60,13 @@ fn main() {
             .unwrap_or_else(|error| panic!("Cannot read {relative}: {error}"));
         let map = parse(&xml, heading, skin, ship)
             .unwrap_or_else(|error| panic!("Invalid {relative}: {error}"));
-        writeln!(code, "ClassicCourse::{variant} => ClassicMap {{").unwrap();
+        let static_name = id.to_ascii_uppercase();
+        writeln!(
+            code,
+            "static {static_name}: EmbeddedClassicMap = EmbeddedClassicMap {{"
+        )
+        .unwrap();
+        writeln!(select, "ClassicCourse::{variant} => &{static_name},").unwrap();
         for (name, value) in [
             ("width", map.width),
             ("height", map.height),
@@ -52,7 +77,7 @@ fn main() {
         }
         writeln!(
             code,
-            "start: {},\nfinish: {},\nwalls: vec![",
+            "start: {},\nfinish: {},\nwalls: &[",
             polygon(&map.start),
             polygon(&map.finish)
         )
@@ -60,9 +85,29 @@ fn main() {
         for wall in &map.walls {
             writeln!(code, "{},", polygon(wall)).unwrap();
         }
-        code.push_str("],\n},\n");
+        code.push_str("],\n};\n");
     }
-    code.push_str("}\n}\n");
+    // Select the static geometry before allocating, so every course shares one
+    // construction path instead of embedding its own Wasm initialization code.
+    writeln!(
+        code,
+        "#[inline(never)]
+fn embedded_map(course: ClassicCourse) -> ClassicMap {{
+    let map = match course {{
+        {select}
+    }};
+    ClassicMap {{
+        width: map.width,
+        height: map.height,
+        gravity: map.gravity,
+        heading: map.heading,
+        start: map.start.to_vec(),
+        finish: map.finish.to_vec(),
+        walls: map.walls.iter().map(|polygon| polygon.to_vec()).collect(),
+    }}
+}}"
+    )
+    .unwrap();
     let output = PathBuf::from(std::env::var_os("OUT_DIR").unwrap()).join("classic_maps.rs");
     fs::write(output, code).expect("write generated Classic map data");
 }
@@ -78,7 +123,7 @@ fn polygon(points: &[[f32; 2]]) -> String {
         .iter()
         .map(|point| format!("[{}, {}]", float(point[0]), float(point[1])))
         .collect();
-    format!("vec![{}]", points.join(","))
+    format!("&[{}]", points.join(","))
 }
 
 fn number(value: &str) -> Result<f64, String> {

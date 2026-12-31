@@ -1,4 +1,5 @@
-import { controls, showTouch } from './controls.js'
+import { controls, showTouch, touchPad } from './controls.js'
+import { profile } from './storage.js'
 import { classicMap, ClassicSimulation } from './pkg/engine.js'
 import { angleDelta, clamp } from './graphics.js'
 import { audio } from './audio.js'
@@ -13,13 +14,42 @@ export const courses = [
     heading: -0.75,
     rotation: Math.PI / 2,
   },
-  { id: 'aga', name: 'Aga', skin: 'aga.png', ship: 'ferris.png', heading: 2.58, rotation: -Math.PI / 2 },
+  {
+    id: 'aga',
+    name: 'Aga',
+    skin: 'aga.png',
+    ship: 'ferris.png',
+    vehicle: 'Ferris',
+    heading: 2.58,
+    rotation: -Math.PI / 2,
+  },
   {
     id: 'christchurch',
     name: 'Christchurch',
     skin: 'christchurch.png',
     ship: 'jetboat.png',
+    vehicle: 'Jetboat',
     heading: -0.35,
+    rotation: Math.PI / 2,
+  },
+  {
+    id: 'sydney',
+    name: 'Sydney Harbour',
+    retreat: true,
+    description: 'Leave Botany Bay, round the coast and fly through the Heads into Sydney Harbour.',
+    skin: 'sydney.svg',
+    ship: 'spaceship.png',
+    heading: -1.95,
+    rotation: Math.PI / 2,
+  },
+  {
+    id: 'swish',
+    name: 'Swish',
+    retreat: true,
+    description: 'The winding space course from the NICTA winter retreat. Follow the bends to the star.',
+    skin: 'testmap_skin.png',
+    ship: 'spaceship.png',
+    heading: -0.74,
     rotation: Math.PI / 2,
   },
 ]
@@ -50,7 +80,9 @@ function path(points) {
 function mapRenderer(canvas, { geometry, skin, ship }, course, roster, me) {
   const ctx = canvas.getContext('2d')
   const { width, height } = geometry
-  const walls = geometry.walls.map(path)
+  // The Sydney chart shows one continuous coastline. Its many solid wall
+  // pieces are split for collision checks and have interior seams.
+  const walls = course.id === 'sydney' ? [] : geometry.walls.map(path)
   const markers = [
     ['Start', geometry.start, '#62deff'],
     ['Finish', geometry.finish, '#bdf469'],
@@ -62,7 +94,7 @@ function mapRenderer(canvas, { geometry, skin, ship }, course, roster, me) {
     y: Math.min(...points.map((p) => p[1])),
   }))
 
-  return (s, power, rivals) => {
+  return (s, power, rivals, follow) => {
     const w = canvas.clientWidth,
       h = canvas.clientHeight
     const dpr = Math.min(devicePixelRatio || 1, 2)
@@ -76,13 +108,16 @@ function mapRenderer(canvas, { geometry, skin, ship }, course, roster, me) {
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0)
     ctx.fillStyle = '#050e20'
     ctx.fillRect(0, 0, w, h)
-    const fit = Math.min((w - 18) / width, (h - 18) / height)
-    const scale = Math.max(0.01, fit * (w < 560 && h > w ? 1.42 : 1))
+    const fit = Math.max(0.01, Math.min((w - 16) / width, (h - 16) / height))
+    // On a short landscape phone, fitting the entire chart can shrink the
+    // hull to 5 px. Follow on both axes, keeping a margin at the shore.
+    const scale = follow ? Math.max(fit, 21 / (s.radius * 3.15), Math.min(w, h) / 520) : fit
     const mapWidth = width * scale,
       mapHeight = height * scale
-    const x =
-      mapWidth <= w ? (w - mapWidth) * 0.5 : Math.max(w - mapWidth, Math.min(0, w * 0.5 - s.x * scale))
-    const y = (h - mapHeight) * 0.5
+    const scroll = (screen, map, position) =>
+      map <= screen ? (screen - map) / 2 : clamp(screen * 0.5 - position * scale, screen - map - 10, 10)
+    const x = scroll(w, mapWidth, s.x)
+    const y = scroll(h, mapHeight, s.y)
     ctx.save()
     ctx.translate(x, y)
     ctx.scale(scale, scale)
@@ -90,8 +125,8 @@ function mapRenderer(canvas, { geometry, skin, ship }, course, roster, me) {
     ctx.rect(0, 0, width, height)
     ctx.clip()
     ctx.drawImage(skin, 0, 0, width, height)
-    ctx.fillStyle = '#06102533'
-    ctx.strokeStyle = '#adbdfb45'
+    ctx.fillStyle = course.id === 'swish' ? '#030d256e' : '#06102533'
+    ctx.strokeStyle = course.id === 'swish' ? '#9de9ffc0' : '#adbdfb45'
     ctx.lineWidth = 1 / scale
     for (const wall of walls) {
       ctx.fill(wall)
@@ -105,7 +140,7 @@ function mapRenderer(canvas, { geometry, skin, ship }, course, roster, me) {
       ctx.fill(shape)
       ctx.stroke(shape)
       ctx.textAlign = 'center'
-      ctx.font = `700 ${Math.max(10 / scale, s.radius)}px "Barlow Condensed", sans-serif`
+      ctx.font = `700 ${Math.max(12 / scale, s.radius)}px "Barlow Condensed", sans-serif`
       ctx.lineWidth = 3 / scale
       ctx.strokeStyle = '#07142b'
       ctx.strokeText(label.toUpperCase(), x, y - 5 / scale)
@@ -117,7 +152,7 @@ function mapRenderer(canvas, { geometry, skin, ship }, course, roster, me) {
     // the grid shares a start, then label opponents as their paths diverge.
     function pilot(s, slot, power) {
       const mine = slot === me
-      const length = Math.max(s.radius * 3.15, 14 / scale)
+      const length = Math.max(s.radius * 3.15, (follow ? 25 : 16) / scale)
       ctx.save()
       ctx.translate(s.x, s.y)
       if (roster) {
@@ -142,6 +177,18 @@ function mapRenderer(canvas, { geometry, skin, ship }, course, roster, me) {
         if (!mine) ctx.globalAlpha = s.finished ? 0.45 : 0.78
       }
       ctx.rotate(s.angle)
+      if (mine && follow) {
+        ctx.beginPath()
+        ctx.moveTo(length * 0.82, 0)
+        ctx.lineTo(length * 0.56, -length * 0.17)
+        ctx.lineTo(length * 0.56, length * 0.17)
+        ctx.closePath()
+        ctx.strokeStyle = '#04102b'
+        ctx.lineWidth = 2 / scale
+        ctx.stroke()
+        ctx.fillStyle = '#fff5c1'
+        ctx.fill()
+      }
       if (power > 0 || s.boosting) {
         const trail = ctx.createLinearGradient(-length * (s.boosting ? 1.45 : 0.85), 0, 0, 0)
         trail.addColorStop(0, '#65e6ff00')
@@ -182,7 +229,6 @@ function storedBest(course) {
 
 function markup(course, best, online) {
   const touch = showTouch()
-  const control = (id, label, text) => `<button data-control="${id}" aria-label="${label}">${text}</button>`
   const leave = online ? 'Leave room' : 'Back to Classic courses'
   const reset = online ? 'Reset ship' : 'Restart trial'
   return `<section class="classic-view${touch ? ' classic-touch' : ''}" aria-label="Classic ${online ? 'multiplayer' : 'time trial'}">
@@ -194,15 +240,15 @@ function markup(course, best, online) {
       <strong data-classic="best">${online ? '0 / ' + online.room.players.length : time(best)}</strong></div>
       <button class="icon-btn" data-classic="reset" aria-label="${reset}" title="${reset} (R)" disabled>${icon('refresh')}</button></div>
     </header>
-    <div class="classic-stage" tabindex="-1">
+    <div class="classic-stage${course.retreat ? ' retreat' : ''}" tabindex="-1">
       <canvas aria-label="${esc(course.name)} original map"></canvas>
       <div class="classic-ready" role="status">Loading original map…</div>
+      <button class="classic-zoom" data-classic="camera" aria-pressed="${touch}" aria-label="Follow ship"></button>
     </div>
     <footer class="classic-footer">
       <div class="classic-keys"><span><kbd>W</kbd> Thrust</span><span><kbd>A</kbd><kbd>D</kbd> Steer</span>
       <span><kbd>S</kbd> Brake</span><span><kbd>Space</kbd> Boost</span><span><kbd>R</kbd> ${online ? 'Reset' : 'Restart'}</span></div>
-      <div class="classic-controls"><div>${control('left', 'Turn left', icon('left'))}${control('right', 'Turn right', icon('right'))}</div>
-      <div>${control('down', 'Brake', 'Brake')}${control('boost', 'Boost', icon('bolt'))}${control('up', 'Thrust', 'Thrust')}</div></div>
+      ${touchPad(touch, 'classic')}
       <div class="classic-engine"><span data-classic="gravity"></span><div>
       <span class="eyebrow">Boost</span><div class="classic-energy"><i></i></div></div></div>
     </footer>
@@ -253,6 +299,18 @@ export function startClassic({ root, index, exit, online }) {
     meter = $('.classic-energy i')
   const status = $('[data-classic="best"]')
   const ctrl = controls(root, signal, exit)
+  const zoom = $('[data-classic="camera"]')
+  let follow = showTouch()
+  function camera() {
+    zoom.setAttribute('aria-pressed', String(follow))
+    zoom.innerHTML = follow ? icon('track') + 'Map' : icon('ship') + 'Follow'
+    zoom.title = follow ? 'Show whole map' : 'Follow ship'
+  }
+  zoom.onclick = () => {
+    follow = !follow
+    camera()
+  }
+  camera()
   let sim, render, frame, state
   let launched = false,
     done = false,
@@ -276,7 +334,11 @@ export function startClassic({ root, index, exit, online }) {
     ctrl.clear()
     results.hidden = true
     ready.hidden = false
-    ready.textContent = showTouch() ? 'Hold Thrust to launch' : 'Press W or ↑ to launch'
+    ready.textContent = !showTouch()
+      ? 'Press W or ↑ to launch'
+      : profile.steering === 'buttons'
+        ? 'Hold Thrust to launch'
+        : 'Drag to fly · Lift to slow'
     reset.disabled = false
     clock.textContent = time(0)
     meter.style.transform = 'scaleX(1)'
@@ -391,7 +453,7 @@ export function startClassic({ root, index, exit, online }) {
     if (signal.aborted) return
     frame = requestAnimationFrame(draw)
     if (done) return
-    let input = ctrl.read()
+    let input = ctrl.read(state)
     if (signal.aborted) return
     if (document.hidden) input = { turn: 0, throttle: 0, boost: false, reset: false }
     if (input.reset && !resetHeld) resetRequested = true
@@ -432,7 +494,7 @@ export function startClassic({ root, index, exit, online }) {
     last = now
     const f = clamp((now - receivedAt) / 50, 0, 1)
     const rivals = packet?.ships.map((s, i) => tween(previous?.ships[i], s, f))
-    render(state, state.finished ? 0 : input.throttle, rivals)
+    render(state, state.finished ? 0 : input.throttle, rivals, follow)
   }
 
   $('[data-classic="back"]').onclick = exit
@@ -455,7 +517,13 @@ export function startClassic({ root, index, exit, online }) {
       if (signal.aborted) return
       sim = new ClassicSimulation(JSON.stringify(map.geometry))
       render = mapRenderer($('canvas'), map, course, online?.room.players, me)
-      if (map.geometry.gravity) $('[data-classic="gravity"]').textContent = `Gravity ${map.geometry.gravity}`
+      if (map.geometry.gravity) {
+        $('[data-classic="gravity"]').textContent = `Gravity ${map.geometry.gravity}`
+        // The gravity course needs continuous thrust to climb, even when
+        // drifting downwards faster than the usual assisted cruising speed.
+        const pad = $('.steer-pad')
+        if (pad) pad.dataset.assist = 'off'
+      }
       if (online) {
         ready.textContent = `Launch in ${countdown}`
         state = JSON.parse(sim.state())

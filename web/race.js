@@ -4,6 +4,7 @@ import { RaceView, angleDelta, clamp, plot } from './graphics.js'
 import { icon, escapeHTML as esc, time } from './ui.js'
 import { profile, record, saveProfile, saveRecord } from './storage.js'
 import { audio } from './audio.js'
+import { createLesson } from './first-lap.js'
 
 const stepMs = 1000 / 60
 const empty = () => ({ turn: 0, throttle: 0, boost: false, reset: false })
@@ -21,13 +22,24 @@ function ghostAt(best, tick) {
   }
 }
 
-function html(track, mode, count, touch) {
-  const trial = mode === 'trial'
-  return `<section class="race-view${touch ? ' touch' : ''}" aria-label="Race">
+function html(track, mode, count, touch, camera, steering) {
+  const trial = mode === 'trial' || mode === 'learn'
+  const guide = !touch
+    ? 'Hold W or ↑ to launch'
+    : mode === 'learn'
+      ? 'Hold to fly · Slide to catch stars'
+      : steering === 'buttons'
+        ? 'Hold Thrust to launch'
+        : camera === 'fixed'
+          ? 'Drag where you want to fly'
+          : steering === 'drag'
+            ? 'Hold to fly · Slide to change lanes'
+            : 'Hold to fly · Slide to turn'
+  return `<section class="race-view${touch ? ' touch' : ''}${mode === 'learn' ? ' lesson' : ''}" aria-label="Race">
     <canvas id="world" aria-label="${esc(track.name)} race track"></canvas>
     <div class="hud top-left">
-      <div class="race-stat"><small>${trial || mode === 'test' ? 'Lap' : 'Pos'}</small>
-      <strong id="position">1</strong> <i>/ ${trial || mode === 'test' ? track.laps : count}</i></div>
+      <div class="race-stat"><small>${mode === 'learn' ? '★ Stars' : trial || mode === 'test' ? 'Lap' : 'Pos'}</small>
+      <strong id="position">1</strong> <i id="total">/ ${trial || mode === 'test' ? track.laps : count}</i></div>
       ${trial || mode === 'test' ? '' : `<div class="race-stat"><small>Lap</small><strong id="lap">1</strong> <i>/ ${track.laps}</i></div>`}
     </div>
     <div class="race-clock"><span id="elapsed">00:00.000</span><small id="clock-note"></small></div>
@@ -38,8 +50,8 @@ function html(track, mode, count, touch) {
       <small>${icon('bolt')} Boost ${touch ? '' : '<kbd>Space</kbd>'}</small>
     </div>
     <div class="countdown" aria-live="polite"></div><div class="notice" aria-live="polite"></div>
-    <div id="guide">${touch ? 'Hold thrust to launch' : 'Hold W or ↑ to launch'}</div>
-    ${touchPad(touch)}
+    <div id="guide">${guide}</div>
+    ${touchPad(touch, camera, steering)}
     <div class="shade" hidden></div>
   </section>`
 }
@@ -52,10 +64,12 @@ export function startRace({ root, track, mode, racers, me, exit, restart, online
   const trial = mode === 'trial',
     best = trial ? record(track) : null,
     frames = []
-  const touch = showTouch()
-  root.innerHTML = html(track, mode, racers.length, touch)
+  const touch = showTouch(),
+    lesson = mode === 'learn'
+  const camera = lesson ? 'chase' : profile.camera
+  root.innerHTML = html(track, mode, racers.length, touch, camera, lesson ? 'drag' : profile.steering)
   const $ = (s) => root.querySelector(s)
-  const stage = new RaceView($('#world'), track, racers, me, profile)
+  const stage = new RaceView($('#world'), track, racers, me, { ...profile, camera })
   const abort = new AbortController(),
     signal = abort.signal
   const ctrl = controls(root, signal, toggle)
@@ -63,7 +77,9 @@ export function startRace({ root, track, mode, racers, me, exit, restart, online
   let frame,
     last = performance.now(),
     elapsed = 0,
-    countdown = online ? 3 : mode === 'test' ? 1 : 3
+    countdown = lesson ? 0 : mode === 'test' ? 1 : 3
+  let waiting = lesson
+  const laneInput = (lane) => sim.laneInput(me, lane)
   let data = JSON.parse(sim.ships()),
     paused = false,
     done = false,
@@ -93,11 +109,20 @@ export function startRace({ root, track, mode, racers, me, exit, restart, online
     countdown: $('.countdown'),
     notice: $('.notice'),
     guide: $('#guide'),
+    pad: $('.steer-pad'),
     note: $('#clock-note'),
     map: $('#minimap'),
     latency: $('#latency'),
   }
   if (trial && best) hud.note.textContent = 'Best ' + time(best.tick)
+  let stars = 0
+  if (lesson) {
+    stage.lesson = createLesson(stage.points, track.width)
+    hud.note.textContent = 'First lap'
+    hud.position.textContent = 0
+    $('#total').textContent = '/ ' + stage.lesson.stars.length
+    plot(hud.map, track, stage.points, data, me)
+  }
   function ghostFrame() {
     const s = data[me]
     frames.push([Math.round(s.x * 10) / 10, Math.round(s.y * 10) / 10, Math.round(s.angle * 1000) / 1000])
@@ -128,7 +153,7 @@ export function startRace({ root, track, mode, racers, me, exit, restart, online
     $('#resume').focus({ preventScroll: true })
     if (restart) $('#restart').onclick = restart
     $('#recover').onclick = () => {
-      resetRequested = true
+      resetRequested = !waiting
       toggle()
     }
     $('#sound').onclick = (e) => {
@@ -164,7 +189,8 @@ export function startRace({ root, track, mode, racers, me, exit, restart, online
     shade.hidden = false
     shade.innerHTML = `<div class="panel race-panel stack">
       <p class="eyebrow">${esc(track.name)} · ${track.laps} lap${track.laps === 1 ? '' : 's'}</p>
-      <h2>${newBest ? 'Personal best' : data[me].finished == null ? 'Time up' : data[me].place === 1 && racers.length > 1 ? 'Victory' : 'Race complete'}</h2>
+      <h2>${lesson ? 'First lap complete!' : newBest ? 'Personal best' : data[me].finished == null ? 'Time up' : data[me].place === 1 && racers.length > 1 ? 'Victory' : 'Race complete'}</h2>
+      ${lesson ? `<p class="star-result" aria-label="${stars} of ${stage.lesson.stars.length} stars">${'★'.repeat(stars)}${'☆'.repeat(stage.lesson.stars.length - stars)}</p>` : ''}
       <div class="standings">${rows
         .map(
           (s) => `<div class="finish-row ${s.i === me ? 'you' : ''}">
@@ -227,9 +253,20 @@ export function startRace({ root, track, mode, racers, me, exit, restart, online
       audio.play(countdown ? 'tick' : 'go')
       lastCountdown = countdown
     }
-    if (started && tick > 42) hud.countdown.textContent = ''
-    hud.guide.hidden = tick > 210 || speed > 90
-    hud.position.textContent = hud.lap ? s.place : s.lap
+    if (started && (lesson || tick > 42)) hud.countdown.textContent = ''
+    hud.guide.hidden = lesson || tick > 210 || speed > 90
+    if (lesson) {
+      const star = stage.lesson.next(s)
+      const near = star && star.distance - s.course_distance < 870
+      hud.note.textContent = !star
+        ? 'Finish'
+        : !near
+          ? 'First lap'
+          : ['← Left', '★ Centre', 'Right →'][star.lane + 1]
+      hud.note.classList.toggle('next-star', Boolean(near))
+      if (hud.pad) hud.pad.dataset.cue = near ? ['left', 'centre', 'right'][star.lane + 1] : ''
+    }
+    hud.position.textContent = lesson ? stars : hud.lap ? s.place : s.lap
     if (hud.lap) hud.lap.textContent = s.lap
     hud.elapsed.textContent = time(s.finished ?? tick)
     hud.speed.textContent = Math.round(speed)
@@ -269,9 +306,24 @@ export function startRace({ root, track, mode, racers, me, exit, restart, online
     const dt = clamp(now - last, 0, 180)
     last = now
     frame = requestAnimationFrame(draw)
-    const live = ctrl.read()
+    const live = ctrl.read(data[me], laneInput)
     if (paused && !online) return
     const input = paused ? empty() : live
+    // In the lesson a pilot can lift a finger and take as long as they like
+    // to find the next star. Normal races keep running when a finger lifts.
+    if (lesson) {
+      if (!(ctrl.steering || input.throttle || input.turn || input.boost || input.reset || resetRequested)) {
+        if (!waiting) {
+          waiting = true
+          hud.guide.textContent = touch ? 'Hold to keep flying' : 'Hold W or ↑ to keep flying'
+          hud.guide.hidden = false
+          audio.drive(0, 0, false)
+        }
+        stage.draw(display, dt / 1000, now, null, [])
+        return
+      }
+      waiting = false
+    }
     if (resetRequested) input.reset = true
     if (online && (now - sentAt >= 33 || resetRequested)) {
       online.send({ type: 'input', ...input })
@@ -314,6 +366,10 @@ export function startRace({ root, track, mode, racers, me, exit, restart, online
     } else display = data
     const s = data[me],
       speed = Math.hypot(s.vx, s.vy)
+    if (lesson && stage.lesson.collect(input.reset ? { ...s, reset_held: true } : s)) {
+      stars++
+      audio.play('save')
+    }
     const gates = track.gates?.length ? JSON.parse(sim.gates()) : []
     stage.draw(display, dt / 1000, now, ghostAt(best, tick), gates)
     headsUp(s, tick, now, speed)

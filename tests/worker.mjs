@@ -366,6 +366,53 @@ async function classic(url) {
   )
 }
 
+async function retreatClassic(url) {
+  for (const [course, spawn] of [
+    ['sydney', [709, 1385]],
+    ['swish', [119.5, 959]],
+  ]) {
+    const host = await Pilot.connect(url)
+    const guest = await Pilot.connect(url)
+    try {
+      host.send({ type: 'createClassic', classic: course, public: false, player: profile('Retreat host') })
+      const created = await host.wait('lobby')
+      assert.equal(created.classic, course)
+      assert.ok(!(await rooms(url)).some(({ code }) => code === created.code))
+
+      guest.send({ type: 'join', player: profile('Retreat guest'), code: created.code })
+      const lobby = await guest.wait('lobby', (m) => m.players.length === 2)
+      assert.equal(lobby.classic, course)
+      host.send({ type: 'start' })
+      const grid = await guest.wait('classicState', (m) => m.tick === 0)
+      assert.deepEqual(
+        grid.ships.map(({ x, y }) => [x, y]),
+        [spawn, spawn],
+        course + ' start zone',
+      )
+      await guest.wait('countdown', (m) => m.ms === 0)
+      const stop = guest.drive(() => ({ ...idle, throttle: 1 }))
+      try {
+        const moving = await host.wait('classicState', (m) => m.ships[1].y < spawn[1] - 2)
+        assert.deepEqual(await guest.wait('classicState', (m) => m.tick === moving.tick), moving)
+        assert.equal(moving.ships[0].y, spawn[1], 'An idle ship stays put without gravity')
+      } finally {
+        stop()
+      }
+
+      for (const pilot of [guest, host]) {
+        pilot.send({ type: 'leave' })
+        await pilot.wait('left')
+      }
+      await deleted(url, created.code)
+    } finally {
+      await Promise.all([host.close(), guest.close()])
+    }
+  }
+  console.log(
+    '✓ Local Worker Classic: Sydney and Swish support unlisted lobbies, shared grids and pilot input.',
+  )
+}
+
 async function salvage(url) {
   const host = await Pilot.connect(url),
     guest = await Pilot.connect(url)
@@ -483,6 +530,7 @@ try {
   )
   await circuit(url)
   await classic(url)
+  await retreatClassic(url)
   await salvage(url)
   for (const peer of peers) peer.assertClean()
   assert.deepEqual(await rooms(url), [])

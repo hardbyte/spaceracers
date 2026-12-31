@@ -349,26 +349,52 @@ async function touch(browser, url, issues) {
     await salvage(page)
     await button(page, 'Launch squad').tap()
     await screen(page, 'race')
-    const thrust = button(page, 'Thrust')
-    await thrust.waitFor()
+    const pad = page.locator('.steer-pad[data-steer]')
+    await pad.waitFor()
     await page.waitForFunction(() => document.querySelector('#arena-clock')?.textContent !== '1:30')
-    const box = await thrust.boundingBox()
+    const box = await pad.boundingBox()
     assert.ok(box)
-    const input = await holdControl(page, { x: box.x + box.width / 2, y: box.y + box.height / 2 })
+    const x = box.x + box.width / 2
+    const y = box.y + box.height / 2
+    const target = page.getByRole('combobox', { name: 'Flight target' })
+    const input = await holdControl(page, { x, y })
     try {
+      await input.move(x + 25, y - 25)
       await page.waitForFunction(() => Number(document.querySelector('#speed')?.textContent) > 75)
       assert.ok(
-        await thrust.evaluate((element) => element.classList.contains('held')),
-        `${input.type} must hold thrust`,
+        await pad.evaluate((element) => {
+          const style = getComputedStyle(element)
+          return (
+            element.classList.contains('held') &&
+            parseFloat(style.getPropertyValue('--dx')) > 0 &&
+            parseFloat(style.getPropertyValue('--dy')) < 0
+          )
+        }),
+        `${input.type} must move both steering axes`,
+      )
+      await page.keyboard.press('m')
+      await target.waitFor()
+      await page.keyboard.press('m')
+      await pad.waitFor()
+      assert.ok(
+        await pad.evaluate((element) => {
+          const style = getComputedStyle(element)
+          return (
+            !element.classList.contains('held') &&
+            !parseFloat(style.getPropertyValue('--dx')) &&
+            !parseFloat(style.getPropertyValue('--dy'))
+          )
+        }),
+        'Opening the tactical map clears the active drag before the pilot lifts their finger',
       )
     } finally {
       await input.release()
     }
-    await page.waitForFunction(() => !document.querySelector('.touch-controls .held'))
     await button(page, 'Tactical map').tap()
-    await page.getByRole('combobox', { name: 'Flight target' }).waitFor()
+    await target.waitFor()
     await button(page, 'Close map').tap()
-    console.log('✓ Mobile thrust moves the ship and touch opens and closes the tactical map.')
+    await pad.waitFor()
+    console.log('✓ Mobile drag flies the ship and the tactical map clears steering.')
   } finally {
     await context.close()
   }

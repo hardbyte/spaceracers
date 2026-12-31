@@ -298,7 +298,7 @@ export function playArena({ root, map, exit, restart, test = false, online, oppo
     frame = requestAnimationFrame(draw)
     const dt = clampTime(now - last)
     last = now
-    const manual = ctrl.read()
+    const manual = ctrl.read(state.ships[me])
     if (paused && !online) return
     if (reset) manual.reset = true
     if (!wide && !paused && (manual.turn || manual.throttle || manual.reset)) target = null

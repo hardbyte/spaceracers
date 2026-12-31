@@ -22,7 +22,7 @@ export function mobileOptions(browser, options = {}) {
 }
 
 /**
- * Hold a real input source until release(). Keep Chromium's native touch coverage;
+ * Hold or drag a real input source. Keep Chromium's native touch coverage;
  * Playwright has no sustained-touch API for WebKit/Firefox, so those engines use
  * their trusted mouse pointer through the same pointer capture/release handlers.
  */
@@ -39,18 +39,32 @@ export async function holdControl(page, { x, y }) {
       await cdp.detach()
       throw error
     }
+    let active = true
+    const finish = async (type) => {
+      if (!active) return
+      active = false
+      try {
+        await cdp.send('Input.dispatchTouchEvent', { type, touchPoints: [] })
+      } finally {
+        await cdp.detach()
+      }
+    }
     return {
       type: 'Native touch',
-      async release() {
-        try {
-          await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] })
-        } finally {
-          await cdp.detach()
-        }
+      move(x, y) {
+        return cdp.send('Input.dispatchTouchEvent', { type: 'touchMove', touchPoints: [{ x, y, id: 1 }] })
       },
+      release: () => finish('touchEnd'),
+      cancel: () => finish('touchCancel'),
     }
   }
   await page.mouse.move(x, y)
   await page.mouse.down()
-  return { type: 'Native pointer', release: () => page.mouse.up() }
+  let active = true
+  const release = () => {
+    if (!active) return
+    active = false
+    return page.mouse.up()
+  }
+  return { type: 'Native pointer', move: (x, y) => page.mouse.move(x, y), release, cancel: release }
 }

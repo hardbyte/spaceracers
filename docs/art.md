@@ -2,9 +2,28 @@
 
 The four painted illustrations are original AI-generated artwork for Space Racers. The game draws its ships, circuits, stations, particles, menus and maps separately using SVG, HTML and Canvas. The music and sound effects are synthesised at runtime using the Web Audio API.
 
-The [Classic assets](../web/classic-assets/) come from the original SpaceRaceRS project. The Classic loader uses the skin specified by each Tiled map. The Christchurch map's editor preview refers to Aga, so its own declared skin takes precedence.
+The Starmap, Aga and Christchurch [Classic assets](../web/classic-assets/) come from the earlier Rust game, SpaceRaceRS. The Classic loader uses the skin specified by each Tiled map. The Christchurch map's editor preview refers to Aga, so its own declared skin takes precedence.
 
 Barlow and Barlow Condensed are bundled from [Fontsource](https://fontsource.org/fonts/barlow) under the [SIL Open Font License](../web/fonts/OFL.txt).
+
+## Classic course restoration
+
+Sydney Harbour and Swish use collision geometry traced from the original 2015 SpaceRace maps. The importer reads the launch and finish from the coloured regions in each mask, then simplifies the collision outlines into Tiled polygons at the original pixel dimensions. The upstream source and MIT license are recorded in [the asset notices](../web/classic-assets/maps/NOTICES.txt).
+
+- Sydney Harbour uses a 1499 × 1429 collision mask and a [new SVG chart](../web/classic-assets/sydney.svg) drawn for this site. The source is the [archived Sydney mask](https://github.com/lmccalman/spacerace/blob/f0438efe08a4ec5e259b329a3b89982af27f9e35/maps/spacerace-sydney.png).
+- Swish uses the 1500 × 1078 collision mask from the 2015 NICTA winter retreat. The bundled `testmap_skin.png` from the Rust game is byte-identical to the original Swish artwork, SHA-256 `f7f51101ae3643726efafcae39123045272bcbede99202b00c06a02d8fa01451`. [Retreat mask](https://github.com/lmccalman/spacerace/blob/33cf21fb76d8d1f53894da838792a1e270c02210/maps/etd-winter-retreat-2015/swish.png) · [Retreat skin](https://github.com/lmccalman/spacerace/blob/33cf21fb76d8d1f53894da838792a1e270c02210/maps/etd-winter-retreat-2015/swish_skin.png) · [SpaceRaceRS skin](https://github.com/hardbyte/spaceracers/blob/6beda3603389a3faed8370dee20d2e715dbd9520/spacerace-server/assets/testmap_skin.png)
+
+Run these commands from the repository root to regenerate the two TMX files and refresh the shoreline in the checked-in Sydney chart. The pinned URLs serve PNGs directly. The importer checks their SHA-256 hashes before using them.
+
+```sh
+npm ci
+mkdir -p output/retreat
+curl -fsSL https://raw.githubusercontent.com/lmccalman/spacerace/f0438efe08a4ec5e259b329a3b89982af27f9e35/maps/spacerace-sydney.png \
+  -o output/retreat/spacerace-sydney.png
+curl -fsSL https://raw.githubusercontent.com/lmccalman/spacerace/33cf21fb76d8d1f53894da838792a1e270c02210/maps/etd-winter-retreat-2015/swish.png \
+  -o output/retreat/swish.png
+node scripts/import-retreat-maps.mjs
+```
 
 ## Blood Cup
 

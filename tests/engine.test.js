@@ -218,6 +218,10 @@ const classicRoutes = {
   },
 }
 
+const retreatRoutes = JSON.parse(
+  await readFile(new URL('../spacerace-core/tests/fixtures/retreat-routes.json', import.meta.url), 'utf8'),
+)
+
 const asset = (name) => new URL(`../web/classic-assets/${name}`, import.meta.url)
 const attributes = (tag) =>
   Object.fromEntries([...tag.matchAll(/([\w-]+)="([^"]*)"/g)].map(([, k, v]) => [k, v]))
@@ -271,6 +275,26 @@ async function loadClassicFixture(course) {
 
 const clamp = (value, min, max) => Math.max(min, Math.min(max, value))
 
+function verifyRetreatSprint(race, points) {
+  let state = JSON.parse(race.state())
+  for (const [x, y] of points) {
+    const distance = () => Math.hypot(x - state.x, y - state.y)
+    for (let tick = 0; tick < 8 * ticksPerSecond && !state.finished && distance() >= 2.5; tick++) {
+      const bearing = Math.atan2(y - state.y, x - state.x) - state.angle
+      const error = Math.atan2(Math.sin(bearing), Math.cos(bearing))
+      const speed = Math.hypot(state.vx, state.vy)
+      const targetSpeed = Math.min(distance() * 2.5, 175)
+      const throttle = Math.abs(error) < 0.22 ? clamp((targetSpeed - speed) * 0.03, -1, 1) : -1
+      race.step(clamp(error * 12, -1, 1), throttle, false)
+      state = JSON.parse(race.state())
+      assert.ok(!state.collision, `Pilot collided approaching (${x}, ${y}) at tick ${state.tick}`)
+    }
+    assert.ok(state.finished || distance() < 2.5, `Pilot missed (${x}, ${y}) at tick ${state.tick}`)
+  }
+  assert.ok(state.finished)
+  assert.ok(state.tick > ticksPerSecond)
+}
+
 for (const course of courses) {
   test(`the archived ${course.name} TMX course fits a real Wasm sprint`, async () => {
     const source = await loadClassicFixture(course)
@@ -281,10 +305,14 @@ for (const course of courses) {
       JSON.parse(JSON.stringify(source, toFloat32)),
     )
     const race = new ClassicSimulation(classicMap(course.id))
-    const { speed, points } = classicRoutes[course.id]
-    let state = JSON.parse(race.state())
-    let waypoint = 0
     try {
+      if (retreatRoutes[course.id]) {
+        verifyRetreatSprint(race, retreatRoutes[course.id])
+        return
+      }
+      const { speed, points } = classicRoutes[course.id]
+      let state = JSON.parse(race.state())
+      let waypoint = 0
       while (!state.finished && state.tick < 45 * ticksPerSecond) {
         let [x, y] = points[waypoint]
         if (Math.hypot(x - state.x, y - state.y) < 12 && waypoint < points.length - 1) {

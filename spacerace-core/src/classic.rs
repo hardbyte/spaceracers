@@ -466,6 +466,8 @@ mod tests {
             ClassicCourse::Starmap,
             ClassicCourse::Aga,
             ClassicCourse::Christchurch,
+            ClassicCourse::Sydney,
+            ClassicCourse::Swish,
         ] {
             let mut race = ClassicRace::new(course.map().unwrap()).unwrap();
             for tick in 0..1200 {
@@ -477,6 +479,64 @@ mod tests {
                 });
                 race.restore(race.state.clone()).unwrap();
             }
+        }
+    }
+
+    #[test]
+    fn archived_course_routes_allow_a_full_race() {
+        #[derive(Deserialize)]
+        struct Routes {
+            sydney: Vec<[f32; 2]>,
+            swish: Vec<[f32; 2]>,
+        }
+
+        // These waypoints were measured against the original collision masks.
+        let routes: Routes =
+            serde_json::from_str(include_str!("../tests/fixtures/retreat-routes.json")).unwrap();
+        for (course, route) in [
+            (ClassicCourse::Sydney, routes.sydney),
+            (ClassicCourse::Swish, routes.swish),
+        ] {
+            let mut race = ClassicRace::new(course.map().unwrap()).unwrap();
+            for waypoint in route {
+                for _ in 0..480 {
+                    let state = &race.state;
+                    let delta = Vec2::from(waypoint) - Vec2::new(state.x, state.y);
+                    let distance = delta.length();
+                    if state.finished || distance < 2.5 {
+                        break;
+                    }
+                    let angle = (delta.angle() - state.angle + PI).rem_euclid(TAU) - PI;
+                    let speed = Vec2::new(state.vx, state.vy).length();
+                    // Slow before corners so a narrow channel is still navigable
+                    // with the Classic hull, steering rate and braking model.
+                    let target_speed = (distance * 2.5).min(175.0);
+                    let throttle = if angle.abs() < 0.22 {
+                        ((target_speed - speed) * 0.03).clamp(-1.0, 1.0)
+                    } else {
+                        -1.0
+                    };
+                    race.step(Input {
+                        turn: (angle * 12.0).clamp(-1.0, 1.0),
+                        throttle,
+                        ..Input::default()
+                    });
+                    assert!(
+                        !race.state.collision,
+                        "{course:?} heading to {waypoint:?}: {:?}",
+                        race.state
+                    );
+                }
+                let position = Vec2::new(race.state.x, race.state.y);
+                assert!(
+                    race.state.finished || (position - Vec2::from(waypoint)).length() < 2.5,
+                    "{course:?} could not reach {waypoint:?} from {position:?}"
+                );
+            }
+            assert!(
+                race.state.finished,
+                "{course:?} never crossed the finish zone"
+            );
         }
     }
 }

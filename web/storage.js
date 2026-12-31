@@ -30,8 +30,10 @@ const defaults = {
   camera: 'chase',
   reduced: globalThis.matchMedia?.('(prefers-reduced-motion: reduce)').matches ?? false,
   touch: 'auto',
+  steering: 'drag',
 }
 export const profile = { ...defaults, ...get('profile', {}) }
+if (!['drag', 'direct', 'buttons'].includes(profile.steering)) profile.steering = defaults.steering
 if (!validSkin(profile.skin)) profile.skin = defaultSkin
 if (typeof profile.name !== 'string' || !profile.name.trim() || profile.name.length > 20)
   profile.name = defaults.name

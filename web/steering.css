@@ -1,0 +1,407 @@
+/* The bottom edge is the only place a pilot has to look for controls.
+   The rest of the playfield accepts the same drag without covering the ship. */
+.drag-controls {
+  --ring: #94c4e098;
+  --handle: clamp(46px, 12vw, 58px);
+  user-select: none;
+  -webkit-user-select: none;
+  -webkit-touch-callout: none;
+}
+.touch-controls.drag-controls {
+  left: max(var(--pad), env(safe-area-inset-left));
+  right: max(var(--pad), env(safe-area-inset-right));
+  bottom: max(var(--pad), env(safe-area-inset-bottom));
+  align-items: center;
+}
+.drag-controls .steer-pad {
+  --dx: 0px;
+  --dy: 0px;
+  position: relative;
+  flex: 0 0 auto;
+  width: clamp(144px, 46vw, 202px);
+  height: calc(var(--handle) + 16px);
+  display: grid;
+  place-items: center;
+  border-radius: 100px;
+  background: linear-gradient(180deg, #071126c9, #081932c9);
+  box-shadow:
+    0 5px 15px #0003,
+    inset 0 0 0 4px #12234166;
+  border: 1.5px solid var(--ring);
+  cursor: grab;
+  pointer-events: auto;
+  touch-action: none;
+  color: #d5eeff;
+}
+.drag-controls .steer-pad.held {
+  cursor: grabbing;
+  border-color: var(--orange);
+}
+.steer-track {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  padding: 0 6px;
+  pointer-events: none;
+}
+.steer-track::before {
+  content: '';
+  position: absolute;
+  left: 23%;
+  right: 23%;
+  border-top: 2px dotted var(--ring);
+}
+.steer-pad .icon {
+  width: 23px;
+  height: 23px;
+  stroke-width: 2.6;
+}
+.steer-thumb {
+  position: absolute;
+  display: grid;
+  align-content: center;
+  justify-items: center;
+  border-radius: 50%;
+  width: var(--handle);
+  height: var(--handle);
+  background: linear-gradient(145deg, #ffaf53, var(--orange) 70%);
+  border: 1px solid #ffb372;
+  color: #06122a;
+  box-shadow:
+    0 2px 0 #c94008,
+    0 0 0 4px #ff68292f,
+    0 4px 14px #040b20;
+  transition: transform 140ms ease-out;
+  transform: translate(var(--dx), var(--dy));
+  pointer-events: none;
+}
+.held .steer-thumb {
+  transition: none;
+  background: var(--cream);
+  border-color: #fff;
+}
+.steer-thumb b {
+  font: italic 800 13px/1 var(--heading);
+  text-transform: uppercase;
+  margin-top: 1px;
+}
+.steer-thumb .icon {
+  width: 20px;
+  height: 20px;
+  fill: currentColor;
+  transform: rotate(var(--bearing, 0rad));
+}
+.drag-controls [data-steer='aim'] {
+  width: clamp(88px, 25vw, 112px);
+  aspect-ratio: 1;
+  height: auto;
+}
+[data-steer='aim'] .steer-track {
+  padding: 0;
+}
+[data-steer='aim'] .steer-track::before {
+  left: 12%;
+  right: 12%;
+}
+[data-steer='aim'] .steer-track::after {
+  content: '';
+  position: absolute;
+  inset: 12% auto 12% 50%;
+  border-left: 2px dotted var(--ring);
+}
+[data-steer='aim'] .steer-track .icon {
+  width: 18px;
+  height: 18px;
+}
+.drag-controls .pedals {
+  display: flex;
+  gap: clamp(6px, 1.5vw, 14px);
+  align-items: center;
+}
+.drag-controls .pedals button {
+  display: grid;
+  place-items: center;
+  align-content: center;
+  width: clamp(50px, 15vw, 72px);
+  height: clamp(56px, 16vw, 72px);
+  padding: 0;
+  min-width: 0;
+  min-height: 0;
+  border-radius: 20%;
+  font-size: clamp(15px, 4vw, 19px);
+  background: #071831de;
+  border: 1px solid var(--ring);
+  color: var(--cream);
+}
+.drag-controls .pedals button[data-control='boost'] {
+  color: #ffc572;
+  background: #261b1ee6;
+  border-color: #ff9b58c4;
+}
+.drag-controls .pedals button.held {
+  background: var(--cream);
+  color: var(--navy);
+}
+.drag-controls .pedals .icon {
+  height: 23px;
+  width: 23px;
+}
+.classic-controls.drag-controls {
+  align-items: center;
+}
+.race-options .first-lap {
+  gap: 12px;
+  min-height: 46px;
+  font-size: 18px;
+  background: #133659;
+  color: #a9ecff;
+  border: 1px solid #58c7e699;
+}
+.touch-guide {
+  gap: 9px;
+  text-transform: none;
+}
+.key-guide summary {
+  cursor: pointer;
+  color: #c6d7f4;
+  padding: 8px 0;
+}
+.key-guide .control-guide {
+  margin-bottom: 10px;
+}
+@media (max-width: 860px), (max-height: 510px) {
+  .grid-setup {
+    gap: 12px;
+    padding: max(14px, env(safe-area-inset-top)) 0 max(14px, env(safe-area-inset-bottom));
+  }
+  .grid-setup .stage {
+    min-height: 0;
+  }
+  .grid-setup .stage-info {
+    padding: 10px 14px;
+  }
+  .grid-setup .stage .stage-stats {
+    padding: 8px;
+  }
+  .grid-setup .stat b {
+    font-size: 18px;
+  }
+  .grid-setup .stage .preview,
+  .grid-setup .map-preview {
+    max-height: 19dvh;
+  }
+  .grid-setup .map-preview {
+    max-height: 26dvh;
+  }
+  .grid-setup .race-options {
+    padding: 12px;
+    gap: 12px;
+  }
+  .grid-setup .stack {
+    gap: 9px;
+  }
+  .grid-setup .option {
+    min-height: 38px;
+  }
+  .grid-setup .field {
+    gap: 5px;
+  }
+  .grid-setup .stage-name .eyebrow {
+    margin-bottom: 3px;
+  }
+  .grid-setup .touch-guide {
+    display: none;
+  }
+  .grid-setup .btn {
+    min-height: 46px;
+    padding: 9px 12px;
+  }
+}
+@media (min-width: 560px) and (max-height: 510px) {
+  .grid-setup {
+    width: calc(100% - 24px - env(safe-area-inset-right) - env(safe-area-inset-left));
+    padding-block: 7px;
+    gap: 7px;
+  }
+  .grid-setup .layout {
+    grid-template-columns: minmax(0, 1fr) minmax(295px, 1fr);
+    gap: 10px;
+  }
+  .grid-setup .stage .preview,
+  .grid-setup .map-preview {
+    max-height: 39dvh;
+  }
+  .grid-setup .stage-info {
+    padding: 8px;
+  }
+  .grid-setup .stage-name h2 {
+    font-size: 22px;
+  }
+  .grid-setup .stage .stage-stats {
+    gap: 4px;
+  }
+  .grid-setup .stage-stats .eyebrow {
+    font-size: 10px;
+  }
+  .grid-setup .race-options,
+  .grid-setup .stack {
+    gap: 6px;
+  }
+  .grid-setup .race-options {
+    padding: 8px;
+  }
+  .grid-setup .field > span {
+    position: absolute;
+    clip-path: inset(50%);
+  }
+  .grid-setup .segment button {
+    font-size: 16px;
+    height: 34px;
+    min-height: 34px;
+  }
+  .grid-setup .btn {
+    min-height: 40px;
+    padding: 6px 9px;
+  }
+  .grid-setup .stage .stage-stats {
+    padding-block: 6px;
+  }
+  .grid-setup .option {
+    min-height: 32px;
+  }
+  .grid-setup .page-head h1 {
+    font-size: 26px;
+  }
+}
+@media (max-width: 559px) and (max-height: 735px) {
+  .grid-setup .stage .stage-stats {
+    display: none;
+  }
+  .grid-setup .stage .preview,
+  .grid-setup .map-preview {
+    max-height: 16dvh;
+    margin-bottom: 8px;
+  }
+}
+@media (max-width: 559px) and (max-height: 660px) {
+  .grid-setup,
+  .grid-setup .layout,
+  .grid-setup .stack,
+  .grid-setup .race-options {
+    gap: 6px;
+  }
+  .grid-setup {
+    padding-block: max(7px, env(safe-area-inset-top)) max(7px, env(safe-area-inset-bottom));
+  }
+  .grid-setup .course .stage-info {
+    position: absolute;
+    inset: 0;
+    z-index: 2;
+    padding: 8px;
+  }
+  /* The circuit name remains visible in the picker below the preview. */
+  .grid-setup .course .stage-name {
+    display: none;
+  }
+  .grid-setup .course .preview {
+    width: 54%;
+    max-height: 13dvh;
+    margin: 6px auto;
+  }
+}
+.touch .race-menu button {
+  min-height: 46px;
+  width: 46px;
+}
+.race-view.touch #guide {
+  max-width: calc(100% - 16px);
+  width: max-content;
+  white-space: normal;
+  letter-spacing: 0.04em;
+}
+.lesson .race-stat small,
+.star-result {
+  color: #ffcd53;
+}
+.lesson .race-clock {
+  top: max(var(--pad), env(safe-area-inset-top));
+}
+.lesson #elapsed,
+.lesson.touch .speed-hud,
+.lesson.touch .pedals {
+  display: none;
+}
+.lesson.touch .map-hud {
+  left: auto;
+  right: max(var(--pad), env(safe-area-inset-right));
+  bottom: max(var(--pad), env(safe-area-inset-bottom));
+}
+.lesson #clock-note {
+  font-size: 16px;
+}
+.lesson .steer-pad:is([data-cue='left'], [data-cue='right'])::before {
+  content: '★';
+  position: absolute;
+  font-size: 24px;
+  color: #ffd658;
+  top: -34px;
+  left: 16px;
+  text-shadow:
+    0 0 4px #09162c,
+    0 2px 2px #09162c;
+}
+.lesson .steer-pad[data-cue='right']::before {
+  left: auto;
+  right: 16px;
+}
+.lesson [data-cue='left'] .steer-track .icon:first-child,
+.lesson [data-cue='right'] .steer-track .icon:last-child {
+  color: #ffd658;
+}
+.lesson #clock-note.next-star {
+  color: #ffd658;
+  background: #081930ee;
+  font-size: clamp(14px, 2.6vh, 20px);
+  border-radius: 5px;
+  padding: 3px 8px;
+  letter-spacing: 0.06em;
+}
+.star-result {
+  font-size: clamp(28px, 8vw, 48px);
+  line-height: 1;
+  letter-spacing: 4px;
+}
+@media (max-height: 510px) {
+  .drag-controls {
+    --handle: 44px;
+  }
+  .drag-controls .pedals button {
+    height: 54px;
+    width: 59px;
+    font-size: 15px;
+  }
+  .drag-controls [data-steer='aim'] {
+    width: 78px;
+  }
+  .classic-touch .drag-controls [data-steer='aim'] {
+    width: 72px;
+  }
+  .race-view.touch:not(.lesson) .map-hud,
+  .race-view.touch .speed-hud {
+    bottom: calc(max(var(--pad), env(safe-area-inset-bottom)) + 88px);
+  }
+}
+.race-view.lesson #guide {
+  top: 72%;
+}
+@media (max-width: 350px) {
+  .drag-controls .steer-pad[data-steer='lane'] {
+    width: 43vw;
+  }
+  .drag-controls .pedals button {
+    width: 14vw;
+    min-width: 43px;
+  }
+}

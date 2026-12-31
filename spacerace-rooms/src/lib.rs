@@ -856,6 +856,8 @@ mod tests {
             ("starmap", "Starmap"),
             ("aga", "Aga"),
             ("christchurch", "Christchurch"),
+            ("sydney", "Sydney Harbour"),
+            ("swish", "Swish"),
         ] {
             let mut hub = Rooms::default();
             let inbox = Inbox::default();

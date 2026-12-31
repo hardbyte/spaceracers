@@ -24,7 +24,7 @@ Connect to `/ws` with `ws:` or `wss:` matching the page scheme. Each application
 | `type` | Other fields | Effect |
 | --- | --- | --- |
 | `create` | `player`, `track`, `public`, `bots` | Create a circuit lobby with the sender as host. `bots` is an integer from 0 to 7. |
-| `createClassic` | `player`, `classic`, `public` | Create a Classic lobby. Select `starmap`, `aga` or `christchurch`. The server supplies the geometry. |
+| `createClassic` | `player`, `classic`, `public` | Create a Classic lobby. Select `starmap`, `aga`, `christchurch`, `sydney` (Sydney Harbour), or `swish`. The server supplies the geometry. |
 | `createArena` | `player`, `arena`, `public` | Create a six-slot salvage arena lobby with the sender as host. Bots fill all empty slots at the start of the round. |
 | `join` | `player`, `code` | Join a lobby with an available slot. |
 | `start` | — | Start the countdown from the lobby. Host only. |

@@ -77,6 +77,12 @@ impl Simulation {
         Ok(serde_json::to_string(&self.race.gates())?)
     }
 
+    #[wasm_bindgen(js_name = laneInput)]
+    pub fn lane_input(&self, player: usize, lane: f32) -> Box<[f32]> {
+        let input = self.race.lane_input(player, lane);
+        Box::new([input.turn, input.throttle])
+    }
+
     pub fn sensors(&self) -> Result<String, JsError> {
         Ok(serde_json::to_string(&self.race.sensors())?)
     }

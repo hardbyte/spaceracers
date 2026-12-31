@@ -243,6 +243,28 @@ impl Race {
         self.step(&inputs[..self.humans]);
     }
 
+    /// Translate the driver's chosen lane into ordinary steering and thrust.
+    /// The driver still decides when to launch, release, brake or boost. This
+    /// works on the predicted client state without advancing the simulation.
+    pub fn lane_input(&self, player: usize, lane: f32) -> Input {
+        if player >= self.humans {
+            return Input::default();
+        }
+        let ship = &self.ships[player];
+        if ship.finished.is_some() || ship.retired {
+            return Input::default();
+        }
+        order_input(
+            &self.track,
+            ship,
+            Order {
+                pace: 0.92,
+                lane: normalized_axis(lane) * 0.85,
+                ..Order::default()
+            },
+        )
+    }
+
     pub fn sensors(&self) -> Vec<Sensors> {
         self.ships
             .iter()

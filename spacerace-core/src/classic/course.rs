@@ -3,13 +3,15 @@ use std::str::FromStr;
 
 use super::{ClassicMap, ClassicRace};
 
-/// The three original checked-in Tiled courses, shared by native and Wasm hosts.
+/// The checked-in Classic courses, shared by native and Wasm hosts.
 #[derive(Copy, Clone, Debug, PartialEq, Eq, Deserialize, Serialize)]
 #[serde(rename_all = "lowercase")]
 pub enum ClassicCourse {
     Starmap,
     Aga,
     Christchurch,
+    Sydney,
+    Swish,
 }
 
 impl FromStr for ClassicCourse {
@@ -20,6 +22,8 @@ impl FromStr for ClassicCourse {
             "starmap" => Ok(Self::Starmap),
             "aga" => Ok(Self::Aga),
             "christchurch" => Ok(Self::Christchurch),
+            "sydney" => Ok(Self::Sydney),
+            "swish" => Ok(Self::Swish),
             _ => Err("Unknown Classic course".into()),
         }
     }
@@ -31,6 +35,8 @@ impl ClassicCourse {
             Self::Starmap => "Starmap",
             Self::Aga => "Aga",
             Self::Christchurch => "Christchurch",
+            Self::Sydney => "Sydney Harbour",
+            Self::Swish => "Swish",
         }
     }
 
@@ -84,6 +90,28 @@ mod tests {
                 2,
                 [125.846_f64 as f32, 299.983_f64 as f32],
                 [1167.94_f64 as f32, 50.7491_f64 as f32],
+            ),
+            (
+                ClassicCourse::Sydney,
+                "sydney",
+                "Sydney Harbour",
+                [1499.0, 1429.0],
+                0.0,
+                -1.95,
+                82,
+                [640.0, 1333.0],
+                [881.0, 354.0],
+            ),
+            (
+                ClassicCourse::Swish,
+                "swish",
+                "Swish",
+                [1500.0, 1078.0],
+                0.0,
+                -0.74,
+                2,
+                [114.0, 933.0],
+                [1364.0, 174.0],
             ),
         ] {
             assert_eq!(id.parse::<ClassicCourse>().unwrap(), course);

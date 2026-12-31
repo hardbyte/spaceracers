@@ -391,6 +391,7 @@ export class RaceView {
     const { image, x: rx, y: ry, scale } = this.road
     ctx.drawImage(image, rx, ry, image.width / scale, image.height / scale)
     drawGates(ctx, gates)
+    this.lesson?.draw(ctx, now, this.rotation, zoom, this.options.reduced)
     if (ghost) {
       ctx.globalAlpha = 0.34
       this.vehicle(ghost, this.ships[this.me], 0, now)

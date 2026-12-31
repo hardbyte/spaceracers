@@ -4,6 +4,8 @@ Pilot a ship in the browser, host a room or write a captain for a squad of three
 
 [Play Space Racers](https://hardbyte.github.io/spaceracers/) · [Multiplayer](https://hardbyte.github.io/spaceracers/#multiplayer) · [Blood Cup](https://hardbyte.github.io/spaceracers/league/) · [Write a Blood captain](docs/blood.md) · [Sol vs Terra exhibition](https://hardbyte.github.io/spaceracers/league/#command/0)
 
+On a phone, [try your first lap](https://hardbyte.github.io/spaceracers/#first-lap). Hold the orange ship to fly, slide left or right to catch five stars and lift to pause. There are no rivals and you can take as long as you like.
+
 ![Space Racers title screen with a white and orange ship on a mountain circuit](docs/game.jpg)
 
 ## Start the game
@@ -26,7 +28,7 @@ Open [Space Racers](http://127.0.0.1:5000/) or the [Agent League](http://127.0.0
 
 - **Quick race** puts you on one of six closed circuits, with up to seven AI rivals. Use boost pads, manage your battery and avoid the rails. Enable moving gates to change which side of a bend is clear.
 - **Time trial** records your fastest run and lets you race its ghost. A different route, gate layout or lap count gets a separate record.
-- **Classic** brings back Starmap, Aga and Christchurch as solo time trials and multiplayer point-to-point races. The build embeds the original Tiled geometry and gravity. The browser loads the original artwork and vehicle sprites. Choose **Multiplayer → Create room → Classic** to race up to seven friends from the blue start to the green finish. Ships pass through one another and collide with the map.
+- **Classic** brings back [Sydney Harbour](https://hardbyte.github.io/spaceracers/#classic/sydney), [Swish](https://hardbyte.github.io/spaceracers/#classic/swish), Starmap, Aga and Christchurch. Choose **Quick race → Classic** for a solo time trial or **Multiplayer → Create room → Classic** to race up to seven friends from the blue start to the green finish. Ships pass through one another and collide with the map. Switch between **Map** and **Follow** to plan your route or keep your ship in view.
 - **Salvage** pits two teams of three against each other on four open maps. Collect a gold core and bring it to your station to score. A signal recharges in 14 seconds. Dodge sliding gates and moving rocks, or direct your ship from the tactical map. Choose a league captain to control the opposing fleet in solo play.
 - **Multiplayer** hosts public or unlisted circuit, Classic and Salvage rooms. Share the six-character code or invite link. The host starts the round and opens rematches. The next connected player takes over if the host leaves.
 - **Use browser hosting** runs an invite-only room in the host’s browser. Keep its tab open. The game uses PeerJS for signaling and WebRTC for the connection. Peers may see each other’s network addresses. Use the game server if your network blocks WebRTC.
@@ -40,7 +42,19 @@ Open [Space Racers](http://127.0.0.1:5000/) or the [Agent League](http://127.0.0
 | Game menu | Esc or P | Start |
 | Tactical map in Salvage | M or click the map | Use the map button |
 
-Touch controls appear automatically on touch devices. In Salvage, tap a signal on the tactical map to send your ship to collect a core and return home. Manual steering or throttle cancels the order. Resetting forfeits cargo. A multiplayer round continues while your menu is open. In Classic, Esc leaves the course. R restarts a solo trial or returns you to the launch pad without resetting the online clock.
+### Flying with one thumb
+
+On a phone, choose **Quick race → Try your first lap** to practise. In a regular circuit race, hold the orange pad or touch the track to accelerate. Slide sideways to pick a lane. **Easy steer** follows the bends in Chase view. Lift to coast, brake to slow down or tap Boost for extra speed. Only the practice lap pauses when you lift. For manual turns or the original arrows, choose **Settings → Touch steering → Direct drag** or **Buttons**.
+
+In Classic, Salvage and North up view, drag in the direction you want to fly. Lift to slow down. In zero-gravity Classic races, Easy steer keeps a short drag slow and brakes into turns. Use Boost on the straights or choose Direct drag for full thrust. Starmap needs full thrust to climb against gravity. In Classic, Esc leaves the course. R restarts a solo trial or returns you to the launch pad without resetting the online clock.
+
+In Salvage, tap a signal on the tactical map to send your ship to collect a core and return home. Manual steering or throttle cancels the order. Resetting forfeits cargo. A multiplayer round continues while your menu is open.
+
+### The retreat courses
+
+About five engineers built [Spacerace](https://github.com/lmccalman/spacerace) at a NICTA engineering retreat in 2015. Brian Thorne and Menno Finlay-Smits later brought it back in Rust as [SpaceRaceRS](https://github.com/hardbyte/spaceracers/tree/c91a7611141e00d59d8ce47f6ea2d98831e3b8bf) for a Christchurch Rust meetup. The browser edition began with a morning of work by Astra 6.3 in persistent mode.
+
+The Sydney course starts in Botany Bay and goes around the coast through the Heads into Sydney Harbour. Its new nautical chart follows the archived collision mask. Swish uses the winding 2015 layout and original starfield. Starmap is the Rust variation with a smaller course and gravity. See [how the courses were restored](docs/art.md#classic-course-restoration).
 
 ### Build something
 
@@ -171,4 +185,4 @@ npm run test:worker
 npm run test:peer
 ```
 
-The browser checks launch isolated profiles and a temporary loopback server. Set `CHROME_CHANNEL=chrome` to use installed Chrome. To check other engines, run `npx playwright install firefox webkit` and then `BROWSER_ENGINE=firefox npm run test:browser` or `BROWSER_ENGINE=webkit npm run test:browser`. Chromium exercises held touch through CDP. The other engines use a pointer hold on touch controls. Set `SERVER_BINARY` to pin the server binary or `BASE_URL` to test an already running instance. The main browser suite also accepts `BROWSER_SCOPE=game`, `finish`, `classic`, `arena`, `league`, `cup`, `blood` or `starter` for focused runs.
+The browser checks launch isolated profiles and a temporary loopback server. Set `CHROME_CHANNEL=chrome` to use installed Chrome. To check other engines, run `npx playwright install firefox webkit` and then `BROWSER_ENGINE=firefox npm run test:browser` or `BROWSER_ENGINE=webkit npm run test:browser`. Chromium exercises held touch through CDP. The other engines use a pointer hold on touch controls. Set `SERVER_BINARY` to pin the server binary or `BASE_URL` to test an already running instance. The main browser suite also accepts `BROWSER_SCOPE=game`, `learn`, `finish`, `classic`, `arena`, `league`, `cup`, `blood` or `starter` for focused runs. Use `BROWSER_SCOPE=learn npm run test:browser` for the five-star lap, lift to pause and both restored map links.

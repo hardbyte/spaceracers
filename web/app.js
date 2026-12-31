@@ -1,4 +1,5 @@
 import { startClassic, courses } from './classic.js'
+import { showTouch } from './controls.js'
 import init from './pkg/engine.js'
 import { designDialog, drawInsignia, studio } from './insignia.js'
 import { audio } from './audio.js'
@@ -46,7 +47,15 @@ function button(action, label, glyph, cls = 'icon-btn') {
 function header(title, withPilot = true) {
   return `<header class="page-head">${button('back', 'Back', 'back')}<h1>${title}</h1>${withPilot ? pilot() : ''}</header>`
 }
-function controls() {
+function controls(keyboard = false) {
+  if (showTouch() && !keyboard)
+    return `<div class="control-guide touch-guide">${icon('ship')}${
+      profile.steering === 'buttons'
+        ? 'Hold Thrust and use the arrows to steer.'
+        : profile.camera === 'fixed'
+          ? 'Drag where you want to fly. Lift to slow.'
+          : 'Hold and slide to steer on circuits. Drag where you want to fly in Classic and Salvage.'
+    }</div>`
   return `<div class="control-guide">
     <span><kbd>W</kbd> Thrust</span><span><kbd>A</kbd><kbd>D</kbd> Steer</span><span><kbd>S</kbd> Brake</span>
     <span><kbd>Space</kbd> Boost</span><span><kbd>R</kbd> Reset</span><span><kbd>Esc</kbd> Menu</span>
@@ -91,15 +100,35 @@ function settings() {
     ${range('music', 'Music')}${range('sfx', 'Sound effects')}
     <label class="option">Camera<select name="camera"><option value="chase">Chase</option><option value="fixed">North up</option></select></label>
     <label class="option">Touch controls<select name="touch"><option value="auto">Automatic</option><option value="on">Always on</option><option value="off">Off</option></select></label>
+    <label class="option">Touch steering<select name="steering" aria-describedby="steer-info"><option value="drag">Easy steer</option><option value="direct">Direct drag</option><option value="buttons">Buttons</option></select></label>
+    <p class="muted" id="steer-info"></p>
     <label class="option">Reduce motion<input type="checkbox" name="reduced" ${profile.reduced ? 'checked' : ''}></label>
-    ${controls()}
-    <p class="muted">Arrow keys also work. On a gamepad, steer with the left stick and use the triggers to fly and brake. A boosts.</p>
+    <details class="key-guide" ${showTouch() ? '' : 'open'}>
+      <summary>Keyboard and gamepad</summary>
+      ${controls(true)}
+      <p class="muted">Arrow keys also work. On a gamepad, steer with the left stick and use the triggers to fly and brake. A boosts.</p>
+    </details>
     ${document.fullscreenEnabled ? `<button class="btn" type="button" id="full">${icon('full')} Toggle fullscreen</button>` : ''}
     <button class="btn primary">Done</button>
   </form>`,
   )
   const form = modal.querySelector('form')
-  for (const name of ['touch', 'camera']) form.elements[name].value = profile[name]
+  for (const name of ['touch', 'camera', 'steering']) form.elements[name].value = profile[name]
+  function explain() {
+    const steering = form.elements.steering
+    steering.disabled = profile.touch === 'off'
+    form.querySelector('#steer-info').textContent = steering.disabled
+      ? 'Touch controls are off.'
+      : profile.steering === 'buttons'
+        ? 'Use separate left, right and thrust buttons.'
+        : 'Drag to point your ship on maps. ' +
+          (profile.camera === 'fixed'
+            ? 'Choose Chase for left and right steering on circuits.'
+            : profile.steering === 'drag'
+              ? 'In Chase, hold to fly and slide to pick a lane. Your ship follows the bends.'
+              : 'In Chase, hold to fly and slide to turn without assistance.')
+  }
+  explain()
   form.oninput = (e) => {
     const el = e.target
     if (el.type === 'range') {
@@ -108,6 +137,7 @@ function settings() {
       profile.muted = false
       syncSound()
     } else profile[el.name] = el.type === 'checkbox' ? el.checked : el.value
+    explain()
     audio.configure(profile)
     saveProfile()
   }
@@ -329,23 +359,23 @@ function classicStage(index, selectable = true) {
   stage.innerHTML = `
     <div class="stage-info">
       ${selectable ? button('prev', 'Previous map', 'left') : ''}
-      <div class="stage-name"><div class="eyebrow">Original map 0${index + 1}</div><h2>${esc(course.name)}</h2></div>
+      <div class="stage-name"><div class="eyebrow">${course.retreat ? 'NICTA · 2015' : 'SpaceRaceRS'}</div><h2>${esc(course.name)}</h2></div>
       ${selectable ? button('next', 'Next map', 'right') : ''}
     </div>
     <img class="map-preview" src="classic-assets/${course.skin}" alt="${esc(course.name)} map">
     <div class="stage-stats"><div class="stat"><span class="eyebrow">Format</span><b>Point to point</b></div>
-    <div class="stat"><span class="eyebrow">Vehicle</span><b>${['Spaceship', 'Ferris', 'Jetboat'][index]}</b></div></div>`
+    <div class="stat"><span class="eyebrow">Vehicle</span><b>${course.vehicle || 'Spaceship'}</b></div></div>`
   return stage
 }
 
-function setup(host) {
+function setup(host, initialClassic = -1) {
   const all = [...circuits, ...custom]
   courseIndex = Math.min(courseIndex, all.length - 1)
   let track = { ...all[courseIndex] },
     opponents = host ? 0 : 5,
-    mode = 0,
-    originalIndex = 0,
-    classic = false
+    mode = initialClassic >= 0 ? 2 : 0,
+    originalIndex = Math.max(0, initialClassic),
+    classic = initialClassic >= 0
   const modes = host
     ? host.peerMode
       ? [['lock', 'Invite only']]
@@ -363,11 +393,12 @@ function setup(host) {
   function draw() {
     show(
       'setup',
-      `<section class="page">${header(host ? 'Create room' : 'Quick race')}
+      `<section class="page grid-setup">${header(host ? 'Create room' : 'Quick race')}
       <div class="layout"><div class="stage"></div>
       <div class="panel race-options">
         <div class="stack">
           <div class="segment">${modes.map(([g, l], i) => `<button data-mode="${i}">${icon(g)}${l}</button>`).join('')}</div>
+          ${!host && showTouch() ? '<button class="btn first-lap" data-action="learn">' + icon('ship') + 'Try your first lap</button>' : ''}
           ${
             host
               ? `<div class="segment" role="group" aria-label="Race format">
@@ -408,6 +439,8 @@ function setup(host) {
     function options() {
       const trial = !host && mode === 1,
         original = classic
+      const learn = $('[data-action=learn]')
+      if (learn) learn.hidden = original || trial
       root.querySelectorAll('[data-format]').forEach((el) => {
         const selected = (el.dataset.format === 'classic') === classic
         el.classList.toggle('selected', selected)
@@ -441,7 +474,8 @@ function setup(host) {
             ? 'Best ghost · ' + time(best.tick)
             : 'Set a time to race your ghost.'
           : original
-            ? 'Race the clock on the original SpaceRaceRS maps. Fly from the blue start zone to the green finish.'
+            ? (courses[originalIndex].description || 'Race the clock on the original SpaceRaceRS maps.') +
+              ' Fly from blue to green.'
             : ''
       if (host && classic)
         $('#best').textContent +=
@@ -461,6 +495,7 @@ function setup(host) {
       const b = e.target.closest('button')
       if (!b) return
       const { action } = b.dataset
+      if (action === 'learn') return firstLap(draw)
       if (b.dataset.mode != null) {
         mode = +b.dataset.mode
         if (!host) classic = mode === 2
@@ -479,17 +514,22 @@ function setup(host) {
           return classic
             ? host.createClassic(courses[originalIndex].id, mode === 1)
             : host.create(track, mode === 1, opponents)
-        if (classic) {
-          show('classic', '')
-          dispose = startClassic({ root, index: originalIndex, exit: draw }).close
-          return
-        }
+        if (classic) return classicTrial(originalIndex, draw)
         return solo(track, mode === 1 ? 'trial' : 'race', mode === 1 ? 0 : opponents, draw)
       }
       options()
     }
   }
   draw()
+}
+
+function firstLap(exit) {
+  solo({ ...circuits[0], laps: 1 }, 'learn', 0, exit)
+}
+
+function classicTrial(index, exit) {
+  show('classic', '')
+  dispose = startClassic({ root, index, exit }).close
 }
 
 function solo(track, mode, count, exit) {
@@ -601,12 +641,15 @@ try {
   custom = loadTracks()
   engineReady = true
   const invite = new URL(location.href).searchParams.get('room')
+  const classic = courses.findIndex((c) => location.hash === '#classic/' + c.id)
   if (invite && /^[a-z0-9]{6}$/i.test(invite)) {
     const url = new URL(location.href)
     url.searchParams.delete('room')
     history.replaceState(null, '', url)
     online(invite.toUpperCase())
-  } else if (location.hash === '#salvage') salvage()
+  } else if (classic >= 0) classicTrial(classic, () => setup(null, classic))
+  else if (location.hash === '#first-lap') firstLap(() => setup())
+  else if (location.hash === '#salvage') salvage()
   else if (/^#salvage\/[a-z0-9-]+$/.test(location.hash)) salvage(location.hash.split('/')[1])
   else if (location.hash === '#multiplayer') online()
 } catch (err) {
