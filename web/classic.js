@@ -322,10 +322,23 @@ export function startClassic({ root, index, exit, online }) {
     zoom.innerHTML = follow ? icon('track') + 'Map' : icon('ship') + 'Follow'
     zoom.title = follow ? 'Show whole map' : 'Follow ship'
   }
-  zoom.onclick = () => {
+  function toggleCamera() {
     follow = !follow
     camera()
   }
+  zoom.onclick = toggleCamera
+  // Firefox can deliver the tap without a compatibility click. Handle a
+  // release over the button once, leaving mouse and keyboard clicks intact.
+  zoom.addEventListener(
+    'touchend',
+    (event) => {
+      if (!event.cancelable) return
+      event.preventDefault()
+      const finger = event.changedTouches[0]
+      if (finger && zoom.contains(document.elementFromPoint(finger.clientX, finger.clientY))) toggleCamera()
+    },
+    { passive: false, signal },
+  )
   camera()
   let sim, render, frame, state
   let launched = false,

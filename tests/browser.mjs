@@ -916,9 +916,26 @@ async function firstLap(url) {
       await noOverflow(page, name)
       const follow = page.getByRole('button', { name: 'Follow ship' })
       assert.equal(await follow.getAttribute('aria-pressed'), 'true')
+      // A touch can finish without the browser generating a click. Suppress
+      // that fallback for one tap and also check a normal tap and the keyboard.
+      const blockClick = await follow.evaluateHandle((element) => {
+        const controller = new AbortController()
+        element.addEventListener('click', (event) => event.stopImmediatePropagation(), {
+          capture: true,
+          signal: controller.signal,
+        })
+        return controller
+      })
       await follow.tap()
+      await page.getByRole('button', { name: 'Follow ship', pressed: false }).waitFor()
+      await blockClick.evaluate((controller) => controller.abort())
+      await blockClick.dispose()
+      await follow.tap()
+      await page.getByRole('button', { name: 'Follow ship', pressed: true }).waitFor()
+      await follow.press('Enter')
       assert.equal(await follow.getAttribute('aria-pressed'), 'false')
-      await follow.tap()
+      await follow.click()
+      assert.equal(await follow.getAttribute('aria-pressed'), 'true')
       const control = await grab()
       try {
         await control.slide(id === 'sydney' ? -12 : 25, -27)
