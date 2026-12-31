@@ -2,6 +2,7 @@
  * Build: npm run build && cargo build --locked --bin spacerace-server
  * Run:   CHROME_CHANNEL=chrome node tests/arena-play.mjs
  * CI can omit CHROME_CHANNEL to use Playwright's Chromium.
+ * BROWSER_ENGINE=webkit or firefox selects another installed Playwright engine.
  */
 import assert from 'node:assert/strict'
 import { spawn } from 'node:child_process'
@@ -11,7 +12,7 @@ import { resolve } from 'node:path'
 import { createInterface } from 'node:readline'
 import { setTimeout as delay } from 'node:timers/promises'
 import { fileURLToPath, pathToFileURL } from 'node:url'
-import { chromium } from 'playwright'
+import { holdControl, launchBrowser, mobileOptions } from './browser-support.mjs'
 
 const repo = fileURLToPath(new URL('..', import.meta.url))
 const timeout = 20_000
@@ -269,12 +270,12 @@ async function multiplayer(browser, url, issues) {
 }
 
 async function touch(browser, url, issues) {
-  const context = await browser.newContext({
-    viewport: { width: 390, height: 844 },
-    isMobile: true,
-    hasTouch: true,
-    reducedMotion: 'reduce',
-  })
+  const context = await browser.newContext(
+    mobileOptions(browser, {
+      viewport: { width: 390, height: 844 },
+      reducedMotion: 'reduce',
+    }),
+  )
   try {
     const page = await load(context, url, 'touch', issues)
     await salvage(page)
@@ -285,20 +286,21 @@ async function touch(browser, url, issues) {
     await page.waitForFunction(() => document.querySelector('#arena-clock')?.textContent !== '1:30')
     const box = await thrust.boundingBox()
     assert.ok(box)
-    const cdp = await context.newCDPSession(page)
-    await cdp.send('Input.dispatchTouchEvent', {
-      type: 'touchStart',
-      touchPoints: [{ x: box.x + box.width / 2, y: box.y + box.height / 2 }],
-    })
+    const input = await holdControl(page, { x: box.x + box.width / 2, y: box.y + box.height / 2 })
     try {
       await page.waitForFunction(() => Number(document.querySelector('#speed')?.textContent) > 75)
+      assert.ok(
+        await thrust.evaluate((element) => element.classList.contains('held')),
+        `${input.type} must hold thrust`,
+      )
     } finally {
-      await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] })
+      await input.release()
     }
+    await page.waitForFunction(() => !document.querySelector('.touch-controls .held'))
     await button(page, 'Tactical map').tap()
     await page.getByRole('combobox', { name: 'Flight target' }).waitFor()
     await button(page, 'Close map').tap()
-    console.log('✓ Touch thrust moves the ship and the tactical map opens and closes on mobile.')
+    console.log('✓ Mobile thrust moves the ship and touch opens and closes the tactical map.')
   } finally {
     await context.close()
   }
@@ -316,7 +318,7 @@ if (process.argv[1] && pathToFileURL(resolve(process.argv[1])).href === import.m
   const server = await startServer()
   let browser
   try {
-    browser = await chromium.launch({ channel: process.env.CHROME_CHANNEL || undefined })
+    browser = await launchBrowser()
     await arenaPlay(browser, server.url)
   } finally {
     await browser?.close()

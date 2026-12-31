@@ -7,6 +7,7 @@ import { join } from 'node:path'
 import { test } from 'node:test'
 import { promisify } from 'node:util'
 import { ExecutablePilot, validateOrders } from '../scripts/duel.mjs'
+import { circuits } from '../web/circuits.js'
 
 const execute = promisify(execFile)
 const orders = [0, 0.5, 1].map((pace) => ({ pace, lane: 0, boost: false, reset: false }))
@@ -76,16 +77,25 @@ test('rejects malformed or oversized output and times out stalled pilots', async
 })
 
 test(
-  'runs a mixed duel and replays the transcript to the exact result',
+  'runs a mixed duel on a large editor circuit and replays it with the authored gates',
   { skip: !existsSync(engine) },
   async (t) => {
-    const output = join(await scratch(t), 'duel.json')
+    const dir = await scratch(t)
+    const trackFile = join(dir, 'large circuit.json')
+    const output = join(dir, 'duel.json')
+    const circuit = {
+      ...circuits[2],
+      name: 'High Arc Circuit',
+      points: circuits[2].points.map(([x, y]) => [x * 1.25, y * 1.25]),
+      gates: [5, 8],
+    }
+    await writeFile(trackFile, JSON.stringify(circuit))
     const { stdout } = await execute(
       process.execPath,
       [
         'scripts/duel.mjs',
-        '--track',
-        '3',
+        '--track-file',
+        trackFile,
         '--gates',
         '--output',
         output,
@@ -98,9 +108,8 @@ test(
     )
     const summary = JSON.parse(stdout)
     const transcript = JSON.parse(await readFile(output, 'utf8'))
-    assert.equal(summary.track, 'Polar Orbit')
-    assert.equal(transcript.track.laps, 1)
-    assert.deepEqual(transcript.track.gates, [5, 8, 11])
+    assert.equal(summary.track, circuit.name)
+    assert.deepEqual(transcript.track, { ...circuit, laps: 1 })
     assert.equal(transcript.version, 1)
     assert.deepEqual(
       summary.heats.map((heat) => heat.swap),
@@ -132,5 +141,29 @@ test(
       summary.teams.map((team) => team.points),
       points,
     )
+  },
+)
+
+test(
+  'rejects an invalid editor circuit before starting an executable pilot',
+  { skip: !existsSync(engine) },
+  async (t) => {
+    const dir = await scratch(t)
+    const trackFile = join(dir, 'invalid.json')
+    const pilot = join(dir, 'pilot.mjs')
+    const marker = join(dir, 'launched')
+    await writeFile(trackFile, JSON.stringify({ ...circuits[0], laps: 0 }))
+    await writeFile(
+      pilot,
+      `import { writeFileSync } from 'node:fs'; writeFileSync(${JSON.stringify(marker)}, 'launched');`,
+    )
+    const duel = (...flags) =>
+      execute(process.execPath, ['scripts/duel.mjs', '--track-file', trackFile, ...flags, pilot, pilot], {
+        cwd: root,
+        timeout: 25000,
+      })
+    await assert.rejects(duel('--track', '1'), /either --track or --track-file/)
+    await assert.rejects(duel(), /1 to 5 laps/)
+    assert.equal(existsSync(marker), false)
   },
 )

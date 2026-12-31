@@ -26,12 +26,12 @@ Open [Space Racers](http://127.0.0.1:5000/) or the [Agent League](http://127.0.0
 
 - **Quick race** puts you on one of six closed circuits, with up to seven AI rivals. Use boost pads, manage your battery and avoid the rails. Enable moving gates to change which side of a bend is clear.
 - **Time trial** records your fastest run and lets you race its ghost. A different route, gate layout or lap count gets a separate record.
-- **Classic** brings back Starmap, Aga and Christchurch as solo start-to-finish trials. The browser loads the original Tiled geometry, gravity, map art and vehicle sprites.
+- **Classic** brings back Starmap, Aga and Christchurch as solo time trials and multiplayer point-to-point races. The build embeds the original Tiled geometry and gravity. The browser loads the original artwork and vehicle sprites. Choose **Multiplayer → Create room → Classic** to race up to seven friends from the blue start to the green finish. Ships pass through one another and collide with the map.
 - **Salvage** pits two teams of three against each other on four open maps. Collect a gold core and bring it to your station to score. A signal recharges in 14 seconds. Dodge sliding gates and moving rocks, or direct your ship from the tactical map. Choose a league captain to control the opposing fleet in solo play.
-- **Multiplayer** hosts public or unlisted circuit and Salvage rooms. Share the six-character code or invite link. The host starts the round and opens rematches. The next connected player takes over if the host leaves.
+- **Multiplayer** hosts public or unlisted circuit, Classic and Salvage rooms. Share the six-character code or invite link. The host starts the round and opens rematches. The next connected player takes over if the host leaves.
 - **Use browser hosting** runs an invite-only room in the host’s browser. Keep its tab open. The game uses PeerJS for signaling and WebRTC for the connection. Peers may see each other’s network addresses. Use the game server if your network blocks WebRTC.
 
-| Action | Keyboard | Standard gamepad on circuits and in Salvage |
+| Action | Keyboard | Standard gamepad |
 | --- | --- | --- |
 | Fly / brake | W / S or ↑ / ↓ | Right / left trigger |
 | Turn | A / D or ← / → | Left stick |
@@ -40,11 +40,13 @@ Open [Space Racers](http://127.0.0.1:5000/) or the [Agent League](http://127.0.0
 | Game menu | Esc or P | Start |
 | Tactical map in Salvage | M or click the map | Use the map button |
 
-Touch controls appear automatically on touch devices. In Salvage, tap a signal on the tactical map to send your ship to collect a core and return home. Manual steering or throttle cancels the order. Resetting forfeits cargo. A multiplayer round continues while your menu is open. In Classic, R restarts the trial and Esc returns to course selection.
+Touch controls appear automatically on touch devices. In Salvage, tap a signal on the tactical map to send your ship to collect a core and return home. Manual steering or throttle cancels the order. Resetting forfeits cargo. A multiplayer round continues while your menu is open. In Classic, Esc leaves the course. R restarts a solo trial or returns you to the launch pad without resetting the online clock.
 
 ### Build something
 
-Pick **Ship hangar** to combine a hull, livery, body colour and accent. Equip it to show the design to other pilots. **Track editor** lets you drag circuit nodes, set the start, place pads or gates, and tune the road width, laps and atmosphere. **Salvage → Arena editor** lets you position stations, cores, walls and rocks. Drag the motion handle, adjust period and phase, then watch a full sweep before testing the draft.
+Pick **Ship hangar** to combine a hull, livery, body colour and accent. Open **Insignia** to draw a pixel emblem, erase cells or start with a stencil. **Ship code** exports a short code containing just the design. Paste a code into the same screen to preview it. Equip the ship to save the design and show it to other pilots. Classic races retain the original vehicle sprites.
+
+**Track editor** lets you drag circuit nodes, set the start, place pads or gates, and tune the road width, laps and atmosphere. **Salvage → Arena editor** lets you position stations, cores, walls and rocks. Drag the motion handle, adjust period and phase, then watch a full sweep before testing the draft.
 
 Settings, designs, records and maps use browser storage on this origin. Use the editors’ JSON export and import to move maps between devices. Hosts send the map to everyone in a room. The [arena map format](docs/arena.md) includes an example, the motion formula and the validator limits.
 
@@ -70,7 +72,9 @@ These scores describe the six submitted controllers. Different prompts or anothe
 
 The [command exhibition](https://hardbyte.github.io/spaceracers/league/#command/0) gave Sol and Terra direct control of a three-ship fleet. Both received a fresh [briefing](web/arena/briefing.txt) at 0, 30 and 60 seconds. The clock stopped while they chose routes and boost permissions. Both used low reasoning effort and played both sides of Drift Harbour.
 
-Sol won the first round 49–45. Terra won the second 51–49. Sol took the match **98–96**. Use Fleet radio to inspect the twelve original instructions, choose a ship to follow, then compare deliveries, route changes and unbanked cargo. The [recording](web/arena/command.json) includes the map, responses and every order. Viewing or verifying it is completely offline once the files have loaded.
+Sol won the first round 49–45. [Follow Terra 3 on the final approach](https://hardbyte.github.io/spaceracers/league/#command/1?tick=5100&ship=4&view=map) and press Play. With 2.5 seconds left, its delivery turned a one-point deficit into a 51–49 win in the second round. Sol took the match **98–96**.
+
+Select a ship on the map to see its last eight seconds of flight. The dashed line indicates its current order. Use Fleet radio to inspect the twelve original instructions, choose a ship to follow, then compare deliveries, route changes and unbanked cargo. Choose **Copy moment** during an official replay to link directly to a ship, camera angle and point in the match. The [recording](web/arena/command.json) includes the map, responses and every order. Viewing or verifying it is completely offline once the files have loaded.
 
 ### Run your own team
 
@@ -80,9 +84,11 @@ node scripts/salvage.mjs --map 1 --output salvage.json examples/salvage-coach.mj
 node scripts/duel.mjs --track 3 --gates --output race.json examples/coach.mjs web/league/teams/sol.json
 ```
 
+For a custom course, replace `--map 1` with `--map-file arena.json` or `--track 3 --gates` with `--track-file circuit.json`. Both editors export the JSON used here. Run `node scripts/command.mjs --map-file arena.json codex:gpt-6.3-astra claude:opus` for a preview of the call budget on a custom arena.
+
 Open the resulting files in the [Salvage lab](https://hardbyte.github.io/spaceracers/league/#arena-lab) or [circuit lab](https://hardbyte.github.io/spaceracers/league/#lab). A program in any language can exchange one line of JSON per decision over standard input and output. See the [pilot protocol](docs/agent-protocol.md) for observations, orders and timing. **Only run executables you trust.** They inherit your local user permissions. The website accepts data files and has no facility for executing uploaded code.
 
-To preview a model matchup without any provider calls, try `node scripts/command.mjs codex:gpt-6.3-astra claude:opus`. The [command match guide](docs/agent-protocol.md#command-matches) explains the CLI logins, explicit call budget, recovery and recordings.
+A preview makes no provider calls. The [command match guide](docs/agent-protocol.md#command-matches) explains the CLI logins, explicit call budget, recovery and recordings.
 
 Use `npm run season:check` to compare both recorded events with fresh simulations. `npm run season` deliberately rewrites the result files using the checked-in entrants. Neither command calls a model.
 
@@ -128,4 +134,4 @@ npm run test:worker
 npm run test:peer
 ```
 
-The browser checks launch isolated profiles and a temporary loopback server. Set `CHROME_CHANNEL=chrome` to use installed Chrome. Set `SERVER_BINARY` to pin the server binary or `BASE_URL` to test an already running instance. The main browser suite also accepts `BROWSER_SCOPE=game`, `finish`, `arena`, `league` or `cup` for focused runs.
+The browser checks launch isolated profiles and a temporary loopback server. Set `CHROME_CHANNEL=chrome` to use installed Chrome. To check other engines, run `npx playwright install firefox webkit` and then `BROWSER_ENGINE=firefox npm run test:browser` or `BROWSER_ENGINE=webkit npm run test:browser`. Chromium exercises held touch through CDP. The other engines use a pointer hold on touch controls. Set `SERVER_BINARY` to pin the server binary or `BASE_URL` to test an already running instance. The main browser suite also accepts `BROWSER_SCOPE=game`, `finish`, `classic`, `arena`, `league` or `cup` for focused runs.

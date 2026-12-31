@@ -122,3 +122,17 @@ export function breakdown(round, teams) {
     <p class="sb-note">A switch counts when a ship changes from one signal to another without an order to return home in between.</p>
   </section>`
 }
+
+// Find the first frame of the final uninterrupted lead (or tie). Deliveries
+// in the same sampled frame share a score, so never infer their relative order.
+export function turningPoint(frames) {
+  const leader = ({ scores: [a, b] }) => Math.sign(a - b)
+  const result = leader(frames.at(-1))
+  const before = frames.findLastIndex((f) => leader(f) !== result)
+  if (before < 0) return null
+  const prev = frames[before],
+    now = frames[before + 1]
+  const side = result === 0 ? Number(leader(prev) === 1) : Number(result === -1)
+  const slot = now.ships.findIndex((ship, i) => i % 2 === side && ship.banked > prev.ships[i].banked)
+  return slot === -1 ? null : { tick: now.tick, slot, draw: result === 0 }
+}

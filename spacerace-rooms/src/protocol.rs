@@ -1,5 +1,5 @@
 use serde::{Deserialize, Serialize};
-use spacerace_core::{ArenaMap, ArenaState, Ship, Track};
+use spacerace_core::{ArenaMap, ArenaState, ClassicCourse, ClassicState, Ship, Track};
 
 #[derive(Deserialize)]
 #[serde(tag = "type", rename_all = "camelCase", deny_unknown_fields)]
@@ -13,6 +13,11 @@ pub(crate) enum Command {
     CreateArena {
         player: PlayerProfile,
         arena: ArenaMap,
+        public: bool,
+    },
+    CreateClassic {
+        player: PlayerProfile,
+        classic: ClassicCourse,
         public: bool,
     },
     Join {
@@ -62,6 +67,9 @@ pub(crate) struct Skin {
     color: String,
     accent: String,
     pattern: u8,
+    /// Eight rows of eight painted cells, encoded as exactly two hex digits per row.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    insignia: Option<String>,
 }
 
 impl Skin {
@@ -74,6 +82,11 @@ impl Skin {
 
         if self.hull > 3 || self.pattern > 3 {
             return Err("Skin hull and pattern must be from 0 to 3".into());
+        }
+        if self.insignia.as_ref().is_some_and(|mask| {
+            mask.len() != 16 || !mask.as_bytes().iter().all(u8::is_ascii_hexdigit)
+        }) {
+            return Err("Ship insignia must contain exactly 16 hex digits".into());
         }
         if !valid_color(&self.color) || !valid_color(&self.accent) {
             return Err("Skin colors must be in #rrggbb format".into());
@@ -100,6 +113,13 @@ pub(crate) struct LobbyPlayer<'a> {
 }
 
 #[derive(Serialize)]
+pub(crate) struct ClassicShipView<'a> {
+    #[serde(flatten)]
+    pub state: &'a ClassicState,
+    pub retired: bool,
+}
+
+#[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct RoomListing {
     pub code: String,
@@ -109,6 +129,8 @@ pub struct RoomListing {
     pub bots: usize,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub arena: Option<bool>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub classic: Option<bool>,
 }
 
 #[derive(Serialize)]
@@ -127,6 +149,8 @@ pub(crate) enum Event<'a> {
         track: Option<&'a Track>,
         #[serde(skip_serializing_if = "Option::is_none")]
         arena: Option<&'a ArenaMap>,
+        #[serde(skip_serializing_if = "Option::is_none")]
+        classic: Option<ClassicCourse>,
         public: bool,
         bots: usize,
         phase: LobbyPhase,
@@ -144,6 +168,12 @@ pub(crate) enum Event<'a> {
         state: &'a ArenaState,
         done: bool,
     },
+    ClassicState {
+        tick: u32,
+        ships: &'a [ClassicShipView<'a>],
+        done: bool,
+        remaining_ms: u32,
+    },
     Error {
         message: &'a str,
     },
@@ -158,5 +188,32 @@ impl Event<'_> {
         serde_json::to_string(self)
             .expect("room events are serializable")
             .into()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::Skin;
+    use serde_json::{from_value, json, to_value};
+
+    #[test]
+    fn only_compact_pixel_masks_can_be_part_of_a_skin() {
+        let mut skin = json!({"color":"#abc123","accent":"#ffffff","pattern":2,"hull":0});
+        let original: Skin = from_value(skin.clone()).unwrap();
+        assert!(original.validate().is_ok());
+        assert_eq!(to_value(&original).unwrap(), skin);
+        skin["insignia"] = json!("183C7E1818181818");
+        let marked: Skin = from_value(skin.clone()).unwrap();
+        assert!(marked.validate().is_ok());
+        assert_eq!(to_value(&marked).unwrap(), skin);
+        for invalid in ["#234", "ffffffffffffffff0", "zzzzzzzzzzzzzzzz", "☀☀☀☀☀a"] {
+            skin["insignia"] = json!(invalid);
+            assert!(
+                from_value::<Skin>(skin.clone())
+                    .unwrap()
+                    .validate()
+                    .is_err()
+            );
+        }
     }
 }

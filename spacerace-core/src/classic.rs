@@ -4,6 +4,9 @@ use serde::{Deserialize, Serialize};
 
 use crate::{Input, TICK_RATE, vector::Vec2};
 
+mod course;
+pub use course::ClassicCourse;
+
 const DT: f32 = 1.0 / TICK_RATE as f32;
 const SUBSTEPS: usize = 3;
 
@@ -21,7 +24,7 @@ pub struct ClassicMap {
     pub walls: Vec<Vec<[f32; 2]>>,
 }
 
-#[derive(Clone, Debug, Serialize)]
+#[derive(Clone, Debug, Deserialize, PartialEq, Serialize)]
 pub struct ClassicState {
     pub x: f32,
     pub y: f32,
@@ -106,6 +109,39 @@ impl ClassicRace {
 
     pub fn reset(&mut self) {
         self.state = self.start.clone();
+    }
+
+    /// Restore an authoritative snapshot for prediction without changing the map.
+    pub fn restore(&mut self, state: ClassicState) -> Result<(), String> {
+        let speed_limit = (145.0 + self.height * 0.235).min(625.0) * 1.43;
+        if ![
+            state.x,
+            state.y,
+            state.vx,
+            state.vy,
+            state.angle,
+            state.radius,
+            state.energy,
+        ]
+        .into_iter()
+        .all(f32::is_finite)
+            || state.radius != self.start.radius
+            || !(state.radius..=self.width - state.radius).contains(&state.x)
+            || !(state.radius..=self.height - state.radius).contains(&state.y)
+            || !(-PI..=PI).contains(&state.angle)
+            || !(0.0..=1.0).contains(&state.energy)
+            || Vec2::new(state.vx, state.vy).length() > speed_limit + 0.1
+            || (state.finished
+                && (state.tick == 0
+                    || state.vx != 0.0
+                    || state.vy != 0.0
+                    || state.boosting
+                    || !self.finish.contains(Vec2::new(state.x, state.y))))
+        {
+            return Err("Classic snapshot contains an invalid ship state".into());
+        }
+        self.state = state;
+        Ok(())
     }
 
     pub fn step(&mut self, input: Input) {
@@ -373,5 +409,74 @@ mod tests {
         assert!(race.state.y > 150.0);
         assert!(race.state.x <= 193.0);
         assert!(!race.state.finished);
+    }
+
+    #[test]
+    fn prediction_restore_round_trips_and_rejects_invalid_states_atomically() {
+        let mut race = ClassicRace::new(level()).unwrap();
+        for _ in 0..30 {
+            race.step(Input {
+                throttle: 1.0,
+                ..Input::default()
+            });
+        }
+        let mut json = serde_json::to_value(&race.state).unwrap();
+        json["retired"] = serde_json::json!(false);
+        let snapshot: ClassicState = serde_json::from_value(json).unwrap();
+        race.reset();
+        race.restore(snapshot.clone()).unwrap();
+        assert_eq!(race.state, snapshot);
+
+        let mut invalid = Vec::new();
+        for position in [
+            [f32::NAN, 150.0],
+            [0.0, 150.0],
+            [501.0, 150.0],
+            [45.0, f32::INFINITY],
+            [45.0, 301.0],
+        ] {
+            let mut state = snapshot.clone();
+            [state.x, state.y] = position;
+            invalid.push(state);
+        }
+        let mut state = snapshot.clone();
+        state.radius += 1.0;
+        invalid.push(state);
+        let mut state = snapshot.clone();
+        state.energy = 1.01;
+        invalid.push(state);
+        let mut state = snapshot.clone();
+        state.angle = PI + 0.1;
+        invalid.push(state);
+        let mut state = snapshot.clone();
+        state.vx = 1000.0;
+        invalid.push(state);
+        let mut state = snapshot.clone();
+        state.finished = true;
+        invalid.push(state);
+        for state in invalid {
+            assert!(race.restore(state).is_err());
+            assert_eq!(race.state, snapshot);
+        }
+    }
+
+    #[test]
+    fn restore_accepts_real_states_on_every_original_course() {
+        for course in [
+            ClassicCourse::Starmap,
+            ClassicCourse::Aga,
+            ClassicCourse::Christchurch,
+        ] {
+            let mut race = ClassicRace::new(course.map().unwrap()).unwrap();
+            for tick in 0..1200 {
+                race.step(Input {
+                    turn: if tick % 400 < 200 { 0.6 } else { -0.7 },
+                    throttle: 1.0,
+                    boost: tick % 120 < 60,
+                    reset: false,
+                });
+                race.restore(race.state.clone()).unwrap();
+            }
+        }
     }
 }

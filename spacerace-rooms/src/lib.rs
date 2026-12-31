@@ -1,11 +1,15 @@
 //! Authoritative multiplayer rooms shared by the native server and browser relay.
 
+mod classic;
 mod protocol;
 
 use std::{collections::BTreeMap, time::Duration};
 
-use spacerace_core::{Arena, ArenaControl, ArenaMap, Input, Race, Track};
+use spacerace_core::{
+    Arena, ArenaControl, ArenaMap, ClassicCourse, ClassicRace, Input, Race, Track,
+};
 
+use classic::ClassicGame;
 pub use protocol::RoomListing;
 use protocol::{Command, Event, LobbyPhase, LobbyPlayer, PlayerProfile};
 
@@ -152,6 +156,18 @@ impl<P: Peer> Rooms<P> {
                     entropy,
                 )?;
             }
+            Command::CreateClassic {
+                player,
+                classic,
+                public,
+            } => Self::create(
+                rooms,
+                connection,
+                player,
+                Course::Classic(classic),
+                public,
+                entropy,
+            )?,
             Command::Join { player, code } => {
                 if connection.room.is_some() {
                     return Err("Leave your current room first".into());
@@ -339,6 +355,7 @@ struct Room<P> {
 enum Course {
     Circuit { track: Track, bots: usize },
     Arena(ArenaMap),
+    Classic(ClassicCourse),
 }
 
 impl Course {
@@ -347,6 +364,7 @@ impl Course {
             Self::Circuit { bots, .. } if *bots >= MAX_SHIPS => Err("Use at most 7 bots".into()),
             Self::Circuit { track, .. } => track.validate(),
             Self::Arena(map) => map.validate(),
+            Self::Classic(_) => Ok(()),
         }
     }
 
@@ -354,6 +372,7 @@ impl Course {
         match self {
             Self::Circuit { bots, .. } => MAX_SHIPS - *bots,
             Self::Arena(_) => ARENA_SHIPS,
+            Self::Classic(_) => MAX_SHIPS,
         }
     }
 
@@ -361,6 +380,7 @@ impl Course {
         match self {
             Self::Circuit { bots, .. } => *bots,
             Self::Arena(_) => ARENA_SHIPS - players,
+            Self::Classic(_) => 0,
         }
     }
 
@@ -368,6 +388,7 @@ impl Course {
         match self {
             Self::Circuit { track, .. } => &track.name,
             Self::Arena(map) => &map.name,
+            Self::Classic(course) => course.name(),
         }
     }
 
@@ -378,6 +399,10 @@ impl Course {
                 first_finish: None,
             }),
             Self::Arena(map) => Ok(Game::Arena(Box::new(Arena::new(map.clone())?))),
+            Self::Classic(course) => Ok(Game::Classic {
+                race: ClassicGame::new(ClassicRace::new(course.map()?)?, players),
+                first_finish: None,
+            }),
         }
     }
 
@@ -412,6 +437,10 @@ enum Game {
         race: Race,
         first_finish: Option<Duration>,
     },
+    Classic {
+        race: ClassicGame,
+        first_finish: Option<Duration>,
+    },
     Arena(Box<Arena>),
 }
 
@@ -419,6 +448,9 @@ impl Game {
     fn broadcast_grid<P: Peer>(&self, players: &[Player<P>]) {
         match self {
             Self::Circuit { race, .. } => broadcast_state(players, race, RACE_LIMIT, false, true),
+            Self::Classic { race, .. } => {
+                broadcast_classic_state(players, race, RACE_LIMIT, false, true);
+            }
             Self::Arena(arena) => broadcast(
                 players,
                 Event::ArenaState {
@@ -431,8 +463,10 @@ impl Game {
     }
 
     fn disconnect(&mut self, slot: usize) {
-        if let Self::Circuit { race, .. } = self {
-            race.retire(slot);
+        match self {
+            Self::Circuit { race, .. } => race.retire(slot),
+            Self::Classic { race, .. } => race.retire(slot),
+            Self::Arena(_) => (),
         }
     }
 
@@ -444,24 +478,32 @@ impl Game {
     ) -> bool {
         match self {
             Self::Circuit { race, first_finish } => {
-                let mut until = started.saturating_add(RACE_LIMIT);
-                if let Some(finished_at) = *first_finish {
-                    until = until.min(finished_at.saturating_add(FINISH_GRACE));
-                }
-                if now < until {
-                    let mut inputs = [Input::default(); MAX_SHIPS];
-                    for (slot, player) in inputs.iter_mut().zip(players.iter_mut()) {
-                        *slot = player.controls(now).manual;
-                    }
+                if now < race_deadline(started, *first_finish) {
+                    let inputs = manual_inputs(players, now);
                     race.step(&inputs[..players.len()]);
                 }
                 if first_finish.is_none() && race.ships.iter().any(|ship| ship.finished.is_some()) {
                     *first_finish = Some(now);
-                    until = until.min(now.saturating_add(FINISH_GRACE));
                 }
+                let until = race_deadline(started, *first_finish);
                 let done = now >= until || race.finished();
                 if done || race.tick.is_multiple_of(SNAPSHOT_TICKS) {
                     broadcast_state(players, race, until.saturating_sub(now), done, done);
+                }
+                done
+            }
+            Self::Classic { race, first_finish } => {
+                if now < race_deadline(started, *first_finish) {
+                    let inputs = manual_inputs(players, now);
+                    race.step(&inputs[..players.len()]);
+                }
+                if first_finish.is_none() && race.has_finisher() {
+                    *first_finish = Some(now);
+                }
+                let until = race_deadline(started, *first_finish);
+                let done = now >= until || race.finished();
+                if done || race.tick.is_multiple_of(SNAPSHOT_TICKS) {
+                    broadcast_classic_state(players, race, until.saturating_sub(now), done, done);
                 }
                 done
             }
@@ -524,13 +566,15 @@ impl<P: Peer> Room<P> {
             capacity,
             bots: self.course.bots(self.players.len()),
             arena: matches!(self.course, Course::Arena(_)).then_some(true),
+            classic: matches!(self.course, Course::Classic(_)).then_some(true),
         })
     }
 
     fn broadcast_lobby(&self) {
-        let (track, arena) = match &self.course {
-            Course::Circuit { track, .. } => (Some(track), None),
-            Course::Arena(arena) => (None, Some(arena)),
+        let (track, arena, classic) = match &self.course {
+            Course::Circuit { track, .. } => (Some(track), None, None),
+            Course::Arena(arena) => (None, Some(arena), None),
+            Course::Classic(classic) => (None, None, Some(*classic)),
         };
         let players: Vec<_> = self
             .players
@@ -552,6 +596,7 @@ impl<P: Peer> Room<P> {
                         players: &players,
                         track,
                         arena,
+                        classic,
                         public: self.public,
                         bots: self.course.bots(self.players.len()),
                         phase: self.phase.view(),
@@ -681,6 +726,22 @@ fn millis(duration: Duration) -> u32 {
     duration.as_millis() as u32
 }
 
+fn race_deadline(started: Duration, first_finish: Option<Duration>) -> Duration {
+    let race_end = started.saturating_add(RACE_LIMIT);
+    match first_finish {
+        Some(finished_at) => race_end.min(finished_at.saturating_add(FINISH_GRACE)),
+        None => race_end,
+    }
+}
+
+fn manual_inputs<P: Peer>(players: &mut [Player<P>], now: Duration) -> [Input; MAX_SHIPS] {
+    let mut inputs = [Input::default(); MAX_SHIPS];
+    for (slot, player) in inputs.iter_mut().zip(players) {
+        *slot = player.controls(now).manual;
+    }
+    inputs
+}
+
 fn broadcast<P: Peer>(players: &[Player<P>], event: Event<'_>, reliable: bool) {
     let message: P::Message = event.encode();
     for peer in players.iter().filter_map(|player| player.peer.as_ref()) {
@@ -711,12 +772,32 @@ fn broadcast_state<P: Peer>(
     );
 }
 
+fn broadcast_classic_state<P: Peer>(
+    players: &[Player<P>],
+    race: &ClassicGame,
+    remaining: Duration,
+    done: bool,
+    reliable: bool,
+) {
+    broadcast(
+        players,
+        Event::ClassicState {
+            tick: race.tick,
+            ships: &race.ships(),
+            done,
+            remaining_ms: if done { 0 } else { millis(remaining) },
+        },
+        reliable,
+    );
+}
+
 #[cfg(test)]
 mod tests {
     use std::{cell::RefCell, collections::VecDeque, rc::Rc};
 
     use super::*;
     use serde_json::{Value, json};
+    use spacerace_core::ClassicMap;
 
     #[derive(Clone, Default)]
     struct Inbox(Rc<RefCell<VecDeque<String>>>);
@@ -744,6 +825,211 @@ mod tests {
         fn clear(&self) {
             self.0.borrow_mut().clear();
         }
+    }
+
+    fn classic_player(name: &str) -> Value {
+        json!({"name":name,"skin":{"hull":0,"color":"#221133","accent":"#aaccee","pattern":0}})
+    }
+
+    fn classic_room(classic: &str) -> Value {
+        json!({"type":"createClassic","player":classic_player("Host"),"classic":classic,"public":true})
+    }
+
+    fn classic_fixture(finish_x: f32) -> ClassicRace {
+        let rect =
+            |x: f32, y: f32, w: f32, h: f32| vec![[x, y], [x + w, y], [x + w, y + h], [x, y + h]];
+        ClassicRace::new(ClassicMap {
+            width: 500.0,
+            height: 300.0,
+            gravity: 0.0,
+            heading: 0.0,
+            start: rect(20.0, 125.0, 50.0, 50.0),
+            finish: rect(finish_x, 120.0, 30.0, 60.0),
+            walls: vec![],
+        })
+        .unwrap()
+    }
+
+    #[test]
+    fn every_original_classic_course_hosts_a_public_race() {
+        for (id, name) in [
+            ("starmap", "Starmap"),
+            ("aga", "Aga"),
+            ("christchurch", "Christchurch"),
+        ] {
+            let mut hub = Rooms::default();
+            let inbox = Inbox::default();
+            let host = hub.connect(inbox.clone());
+            hub.message(
+                host,
+                &classic_room("unknown").to_string(),
+                Duration::ZERO,
+                || 0,
+            );
+            assert_eq!(inbox.next().unwrap()["type"], "error");
+            hub.message(host, &classic_room(id).to_string(), Duration::ZERO, || 0);
+            let lobby = inbox.next().unwrap();
+            assert_eq!(lobby["type"], "lobby");
+            assert_eq!(lobby["classic"], id);
+            assert!(lobby.get("track").is_none());
+            assert!(lobby.get("arena").is_none());
+            assert_eq!(
+                serde_json::to_value(hub.rooms()).unwrap(),
+                json!([{"code":lobby["code"],"trackName":name,"players":1,"capacity":8,"bots":0,"classic":true}]),
+            );
+
+            hub.message(host, r#"{"type":"start"}"#, Duration::ZERO, || 0);
+            assert_eq!(inbox.next().unwrap()["phase"], "countdown");
+            assert_eq!(inbox.next().unwrap(), json!({"type":"countdown","ms":3000}));
+            let grid = inbox.next().unwrap();
+            assert_eq!(grid["type"], "classicState");
+            assert_eq!(grid["remainingMs"], millis(RACE_LIMIT));
+            assert_eq!(grid["tick"], 0);
+            assert_eq!(grid["ships"][0]["retired"], false);
+            assert_eq!(grid["ships"][0]["finished"], false);
+            assert!(hub.rooms().is_empty());
+
+            hub.advance(COUNTDOWN);
+            inbox.clear();
+            hub.advance(COUNTDOWN + RACE_LIMIT);
+            let timeout = inbox.next().unwrap();
+            assert_eq!(timeout["remainingMs"], 0);
+            assert_eq!(timeout["tick"], 0);
+            assert_eq!(timeout["done"], true);
+            assert_eq!(inbox.next().unwrap()["phase"], "results");
+        }
+    }
+
+    #[test]
+    fn classic_ships_share_a_spawn_and_reset_once_per_press_without_losing_race_time() {
+        let mut game = ClassicGame::new(classic_fixture(400.0), 2);
+        let thrust = Input {
+            throttle: 1.0,
+            ..Input::default()
+        };
+        let reset = Input {
+            reset: true,
+            ..thrust
+        };
+        let spawn = game.ships()[0].state.x;
+        assert_eq!(game.ships()[1].state.x, spawn);
+        for _ in 0..15 {
+            game.step(&[thrust, thrust]);
+        }
+        let ships = game.ships();
+        assert!(ships[0].state.x > spawn);
+        assert_eq!(ships[0].state.x, ships[1].state.x);
+        assert_eq!(ships[0].state.y, ships[1].state.y);
+        assert!(!ships[0].state.collision);
+        assert!(!ships[1].state.collision);
+
+        game.step(&[reset, thrust]);
+        let ships = game.ships();
+        assert_eq!(ships[0].state.x, spawn);
+        assert_eq!(ships[0].state.tick, 16);
+        assert_eq!(ships[1].state.tick, 16);
+        assert!(ships[1].state.x > ships[0].state.x);
+        game.step(&[reset, thrust]);
+        assert!(game.ships()[0].state.x > spawn);
+        game.step(&[thrust, thrust]);
+        game.step(&[reset, thrust]);
+        assert_eq!(game.ships()[0].state.x, spawn);
+        assert_eq!(game.ships()[0].state.tick, 19);
+
+        game.retire(1);
+        let retired_at = game.ships()[1].state.x;
+        game.step(&[thrust, thrust]);
+        let ships = game.ships();
+        assert!(ships[1].retired);
+        assert_eq!(ships[1].state.x, retired_at);
+        assert_eq!(ships[1].state.vx, 0.0);
+        assert_eq!(ships[1].state.tick, 19);
+    }
+
+    #[test]
+    fn classic_finish_sets_grace_deadline_and_survives_disconnect_and_rematch() {
+        let mut hub = Rooms::default();
+        let host_inbox = Inbox::default();
+        let guest_inbox = Inbox::default();
+        let host = hub.connect(host_inbox);
+        let guest = hub.connect(guest_inbox.clone());
+        hub.message(
+            host,
+            &classic_room("starmap").to_string(),
+            Duration::ZERO,
+            || 0,
+        );
+        let code = hub.rooms()[0].code.clone();
+        let join = json!({"type":"join","player":classic_player("Guest"),"code":code});
+        hub.message(guest, &join.to_string(), Duration::ZERO, || 0);
+        hub.message(guest, r#"{"type":"start"}"#, Duration::ZERO, || 0);
+        assert_eq!(guest_inbox.next().unwrap()["classic"], "starmap");
+        assert_eq!(
+            guest_inbox.next().unwrap()["message"],
+            "Only the host can start the race"
+        );
+        hub.message(host, r#"{"type":"start"}"#, Duration::ZERO, || 0);
+        hub.advance(COUNTDOWN);
+        guest_inbox.clear();
+        let Phase::Racing {
+            game: Game::Classic { race, .. },
+            ..
+        } = &mut hub.rooms.get_mut(&code).unwrap().phase
+        else {
+            panic!("classic countdown did not finish");
+        };
+        *race = ClassicGame::new(classic_fixture(45.55), 2);
+
+        hub.message(
+            host,
+            r#"{"type":"input","turn":0,"throttle":1,"boost":false,"reset":false}"#,
+            COUNTDOWN,
+            || 0,
+        );
+        for ms in [16, 32, 48] {
+            hub.advance(COUNTDOWN + Duration::from_millis(ms));
+        }
+        let snapshot = guest_inbox.next().unwrap();
+        assert_eq!(snapshot["tick"], 3);
+        assert_eq!(snapshot["done"], false);
+        assert_eq!(snapshot["remainingMs"], millis(FINISH_GRACE));
+        assert_eq!(snapshot["ships"][0]["finished"], true);
+        assert_eq!(snapshot["ships"][1]["finished"], false);
+
+        hub.message(
+            host,
+            r#"{"type":"input","turn":0,"throttle":0,"boost":false,"reset":true}"#,
+            hub.now,
+            || 0,
+        );
+        hub.advance(COUNTDOWN + Duration::from_millis(64));
+        hub.disconnect(host);
+        let lobby = guest_inbox.next().unwrap();
+        assert_eq!(lobby["host"], guest);
+        assert_eq!(lobby["players"][0]["connected"], false);
+        let deadline = COUNTDOWN + Duration::from_millis(48) + FINISH_GRACE;
+        hub.advance(deadline);
+        let results = guest_inbox.next().unwrap();
+        assert_eq!(results["done"], true);
+        assert_eq!(results["remainingMs"], 0);
+        assert_eq!(results["ships"][0]["retired"], true);
+        assert_eq!(results["ships"][0]["finished"], true);
+        assert_eq!(results["ships"][0]["tick"], 3);
+        assert_eq!(results["ships"][1]["tick"], 4);
+        assert_eq!(guest_inbox.next().unwrap()["phase"], "results");
+
+        hub.message(guest, r#"{"type":"rematch"}"#, deadline, || 0);
+        let lobby = guest_inbox.next().unwrap();
+        assert_eq!(lobby["classic"], "starmap");
+        assert_eq!(lobby["players"].as_array().unwrap().len(), 1);
+        assert_eq!(lobby["phase"], "lobby");
+        hub.message(guest, r#"{"type":"start"}"#, deadline, || 0);
+        let grid = std::iter::from_fn(|| guest_inbox.next())
+            .find(|event| event["type"] == "classicState")
+            .unwrap();
+        assert_eq!(grid["ships"].as_array().unwrap().len(), 1);
+        assert_eq!(grid["ships"][0]["finished"], false);
+        assert_eq!(grid["ships"][0]["tick"], 0);
     }
 
     #[test]

@@ -21,8 +21,46 @@ export function validSkin(s) {
     hulls[s.hull] &&
     Number.isInteger(s.pattern) &&
     patterns[s.pattern] &&
-    [s.color, s.accent].every((v) => /^#[0-9a-f]{6}$/i.test(v))
+    [s.color, s.accent].every((v) => typeof v === 'string' && /^#[0-9a-f]{6}$/i.test(v)) &&
+    (s.insignia === undefined || (typeof s.insignia === 'string' && /^[0-9a-f]{16}$/i.test(s.insignia)))
   )
+}
+
+// Portable ship designs contain no pilot name, asset URLs or markup.
+export function designCode(skin) {
+  if (!validSkin(skin)) throw Error('Invalid ship design')
+  const { hull, pattern, color, accent, insignia } = skin
+  return ['SR1', String(hull) + pattern, color.slice(1), accent.slice(1), insignia]
+    .filter(Boolean)
+    .join('-')
+    .toUpperCase()
+}
+
+export function readDesign(code) {
+  const parts = /^sr1-([0-3])([0-3])-([0-9a-f]{6})-([0-9a-f]{6})(?:-([0-9a-f]{16}))?$/.exec(
+    code.trim().toLowerCase(),
+  )
+  if (!parts) return null
+  const [, hull, pattern, color, accent, insignia] = parts
+  return {
+    hull: +hull,
+    pattern: +pattern,
+    color: '#' + color,
+    accent: '#' + accent,
+    ...(insignia ? { insignia } : {}),
+  }
+}
+
+export function pixels(mask) {
+  const bits = []
+  for (const digit of mask) for (let bit = 8; bit; bit >>= 1) bits.push((parseInt(digit, 16) & bit) !== 0)
+  return bits
+}
+
+export function insigniaPath(mask) {
+  return pixels(mask)
+    .map((on, i) => (on ? `M${i % 8} ${i >> 3}h1v1h-1Z` : ''))
+    .join('')
 }
 
 export function bots(count) {
@@ -61,7 +99,7 @@ const noses = [
 ]
 
 export function shipArt(skin) {
-  const { hull: h, color: body, accent, pattern } = validSkin(skin) ? skin : defaultSkin
+  const { hull: h, color: body, accent, pattern, insignia } = validSkin(skin) ? skin : defaultSkin
   const decal = [
     'M-42-13 -14-19 9-17 -27-9 -37-3H-47Z',
     'M-32-17 -25-18 -36-2H-44ZM-18-18 -11-17 -21-4H-29Z',
@@ -94,6 +132,13 @@ export function shipArt(skin) {
     <path stroke="none" fill="#fff8e6" d="M-8-2 -4-7H9Z"/>
     <path d="M3-8 -2 0 3 8M-51 0H-31" stroke-width="3"/>
     <path stroke="#fff" opacity=".65" stroke-width="1.6" d="M39-2 61-2"/>
+    ${
+      insignia
+        ? `<g transform="translate(-38 0) rotate(90) scale(2) translate(-4 -4)" stroke="none">
+      <rect x="-1.25" y="-1.25" width="10.5" height="10.5" rx="1.8" fill="#071329" stroke="${accent}" stroke-width=".65"/>
+      <path class="ship-insignia" d="${insigniaPath(insignia)}" fill="#fff3df"/></g>`
+        : ''
+    }
   </svg>`
 }
 

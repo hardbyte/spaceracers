@@ -535,11 +535,29 @@ summary span {
 .switch {
   position: absolute;
   top: 14px;
+  right: 16px;
   left: 16px;
+  flex-wrap: wrap;
+  pointer-events: none;
 }
 .switch button {
   font-size: 13px;
   padding: 8px 12px;
+  pointer-events: auto;
+}
+.switch .moment-copy {
+  margin-left: auto;
+}
+.moment-link {
+  display: grid;
+  gap: 7px;
+  padding: 0 19px 13px;
+  background: #08152b;
+  color: #b5caeb;
+  font-size: 14px;
+}
+.moment-link input {
+  min-width: 0;
 }
 #finish-mark {
   position: absolute;
@@ -833,6 +851,7 @@ summary span {
   }
   .switch {
     top: 8px;
+    right: 8px;
     left: 8px;
   }
   .series-score strong {
@@ -960,6 +979,9 @@ summary span {
   .transport {
     padding: 11px;
     gap: 8px;
+  }
+  .moment-link {
+    padding: 0 11px 11px;
   }
   .transport select {
     width: 70px;

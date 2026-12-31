@@ -293,7 +293,7 @@ export class ArenaView {
     return [(event.clientX - left - ox) / scale, (event.clientY - top - oy) / scale]
   }
 
-  draw(state, me, overview, goal, showOrders = false) {
+  draw(state, me, overview, goal, showOrders = false, history = null) {
     const { canvas, map, palette } = this
     const { c, w, h } = resize(canvas)
     if (!w || !h) return
@@ -343,6 +343,23 @@ export class ArenaView {
     c.fill('evenodd')
     c.restore()
 
+    if (overview && history?.length) {
+      c.save()
+      c.lineCap = 'round'
+      c.lineJoin = 'round'
+      const points = [...history, hero]
+      // Solid segments show recent movement. The dashed lines below are
+      // current orders and can point in a very different direction.
+      for (let i = 1; i < points.length; i++) {
+        const a = points[i - 1],
+          b = points[i]
+        if (Math.hypot(a.x - b.x, a.y - b.y) > 160) continue
+        const strength = i / points.length
+        c.globalAlpha = 0.18 + strength * 0.62
+        line(c, [a.x, a.y], [b.x, b.y], (1 + 2 * strength) * u, palette[me % 2])
+      }
+      c.restore()
+    }
     for (const [i, wall] of map.walls.entries()) {
       const p = state.walls[i]
       const dx = p.b[0] - p.a[0],

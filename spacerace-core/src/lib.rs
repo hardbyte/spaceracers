@@ -9,6 +9,6 @@ mod vector;
 pub use arena::{
     Arena, ArenaControl, ArenaMap, ArenaNode, ArenaShip, ArenaState, ArenaWall, ArenaWallPosition,
 };
-pub use classic::{ClassicMap, ClassicRace, ClassicState};
+pub use classic::{ClassicCourse, ClassicMap, ClassicRace, ClassicState};
 pub use race::{Input, Order, Race, Sensors, Ship, TICK_RATE};
 pub use track::{GatePose, Track};

@@ -7,10 +7,11 @@ import { arenas } from '../web/arena/maps.js'
 import { Round, replaySalvage } from '../web/arena/competition.js'
 import { dispatch, checkPlan } from '../web/arena/command.js'
 import { initEngine } from './duel.mjs'
+import { readEditorLayout } from './editor-layout.mjs'
 import { parseModel, requestPlan } from './fleet-model.mjs'
 
 const prompt = await readFile(new URL('../web/arena/briefing.txt', import.meta.url), 'utf8')
-const usage = `Usage: node scripts/command.mjs [--map 1-4] [--interval 30] [--output file.json --max-calls N] [--resume] SIDE_A SIDE_B
+const usage = `Usage: node scripts/command.mjs [--map 1-4 | --map-file arena.json] [--interval 30] [--output file.json --max-calls N] [--resume] SIDE_A SIDE_B
 
 Sides use codex:MODEL or claude:MODEL with your signed-in CLI. Default is a free preview.
 Passing --max-calls AND --output runs a paid two-round match. Calls pause the game clock.
@@ -109,7 +110,8 @@ async function main(args) {
     args,
     allowPositionals: true,
     options: {
-      map: { type: 'string', default: '1' },
+      map: { type: 'string' },
+      'map-file': { type: 'string' },
       interval: { type: 'string', default: '30' },
       output: { type: 'string' },
       'max-calls': { type: 'string' },
@@ -120,10 +122,16 @@ async function main(args) {
   if (values.help) return console.log(usage)
   if (teams.length !== 2) throw new Error(usage)
   teams.forEach(parseModel)
-  const map = arenas[Number(values.map) - 1],
-    interval = Number(values.interval)
-  if (!map || !Number.isInteger(interval) || interval < 10 || interval > 60)
-    throw new Error('Choose a stock arena and an interval of 10 to 60 seconds.')
+  const mapFile = values['map-file']
+  if (values.map !== undefined && mapFile !== undefined) throw new Error('Use either --map or --map-file.')
+  const interval = Number(values.interval)
+  if (!Number.isInteger(interval) || interval < 10 || interval > 60)
+    throw new Error('Choose an interval of 10 to 60 seconds.')
+  const stock = mapFile === undefined
+  const map = stock
+    ? arenas[Number(values.map ?? 1) - 1]
+    : await readEditorLayout(mapFile, 'arena', (await initEngine()).validateArena)
+  if (!map) throw new Error('Choose a stock arena from 1 to 4 or provide --map-file.')
   const required = 4 * Math.ceil(map.seconds / interval)
   const output = values.output,
     cap = Number(values['max-calls'])
@@ -137,7 +145,7 @@ async function main(args) {
   if (!output || !Number.isSafeInteger(cap) || cap < 1 || (!values.resume && cap < required))
     throw new Error('Specify --output and a --max-calls budget covering both rounds.')
   if (existsSync(output)) throw new Error('The output already exists. Choose a new recording path.')
-  await initEngine()
+  if (stock) await initEngine()
   const cache = output + '.turns'
   if (values.resume && !existsSync(cache)) throw new Error('No previous turns to resume.')
   await mkdir(dirname(output), { recursive: true })

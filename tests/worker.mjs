@@ -329,6 +329,43 @@ async function circuit(url) {
   )
 }
 
+async function classic(url) {
+  const host = await Pilot.connect(url)
+  const guest = await Pilot.connect(url)
+  const player = profile('Starmap host')
+  player.skin.insignia = '0066ffff7e3c1800'
+  host.send({ type: 'createClassic', classic: 'starmap', public: true, player })
+  const { code } = await host.wait('lobby')
+  const listing = (await rooms(url)).find((r) => r.code === code)
+  assert.equal(listing.classic, true)
+  assert.equal(listing.trackName, 'Starmap')
+  assert.equal(listing.capacity, 8)
+  guest.send({ type: 'join', player: profile('Starmap guest'), code })
+  const lobby = await guest.wait('lobby', (m) => m.players.length === 2)
+  assert.equal(lobby.classic, 'starmap')
+  assert.deepEqual(lobby.players[0].skin, player.skin)
+  host.send({ type: 'start' })
+  const grid = await guest.wait('classicState', (m) => m.tick === 0)
+  assert.deepEqual(grid.ships[0], grid.ships[1])
+  await guest.wait('countdown', (m) => m.ms === 0)
+  const stop = guest.drive(() => ({ ...idle, throttle: 1 }))
+  try {
+    const moving = await host.wait('classicState', (m) => m.tick >= 20 && m.ships[1].vx > 45)
+    assert.deepEqual(await guest.wait('classicState', (m) => m.tick === moving.tick), moving)
+    assert.ok(moving.ships[0].y > grid.ships[0].y, 'The idle ship falls under Starmap gravity')
+    await host.close()
+    await guest.wait('lobby', (m) => m.host === m.you && !m.players[0].connected)
+    await guest.wait('classicState', (m) => m.ships[0].retired)
+  } finally {
+    stop()
+    await Promise.all([host.close(), guest.close()])
+  }
+  await deleted(url, code)
+  console.log(
+    '✓ Local Worker Classic: gravity, input, painted insignia, shared snapshot, host transfer and retirement.',
+  )
+}
+
 async function salvage(url) {
   const host = await Pilot.connect(url),
     guest = await Pilot.connect(url)
@@ -445,6 +482,7 @@ try {
     '✓ Local Worker health, empty directory, allowed Hardbyte origin/preflight and foreign-origin rejection.',
   )
   await circuit(url)
+  await classic(url)
   await salvage(url)
   for (const peer of peers) peer.assertClean()
   assert.deepEqual(await rooms(url), [])

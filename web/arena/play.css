@@ -277,3 +277,34 @@ body[data-screen='salvage'] #art {
     bottom: 100px;
   }
 }
+
+@media (max-width: 600px) and (pointer: coarse) {
+  .arena-play.touch .race-menu .icon-btn {
+    width: 44px;
+    height: 44px;
+    min-height: 44px;
+  }
+}
+
+@media (max-height: 460px) and (orientation: landscape) and (pointer: coarse) {
+  .arena-play.touch .map-hud {
+    bottom: calc(max(var(--pad), env(safe-area-inset-bottom)) + 64px);
+  }
+  .arena-play.touch .map-hud span {
+    display: flex;
+    font-size: 11px;
+  }
+  .arena-map.touch .salvage-score {
+    display: flex;
+    top: max(5px, env(safe-area-inset-top));
+    font-size: 20px;
+  }
+  .arena-map.touch .salvage-score > div,
+  .arena-map.touch .salvage-score strong {
+    padding-block: 5px;
+  }
+  .arena-map.touch #world {
+    inset: 18px 0 60px;
+    height: calc(100% - 78px);
+  }
+}

@@ -1,9 +1,10 @@
 import { writeFile } from 'node:fs/promises'
 import { parseArgs } from 'node:util'
 import { initEngine, resolveLocalPilot, withPilots } from './duel.mjs'
+import { readEditorLayout } from './editor-layout.mjs'
 import { arenas } from '../web/arena/maps.js'
 
-const usage = `Usage: node scripts/salvage.mjs --map 1-4 [--output transcript.json] [--timeout 250] SIDE_A SIDE_B
+const usage = `Usage: node scripts/salvage.mjs (--map 1-4 | --map-file arena.json) [--output transcript.json] [--timeout 250] SIDE_A SIDE_B
 
 A side is astra, sol, terra, a local executable, an .mjs file, or a JSON array
 with a local executable path and its arguments. Timeout is in milliseconds.`
@@ -64,6 +65,7 @@ async function main(args) {
     allowPositionals: true,
     options: {
       map: { type: 'string' },
+      'map-file': { type: 'string' },
       output: { type: 'string' },
       timeout: { type: 'string' },
       help: { type: 'boolean', short: 'h' },
@@ -74,21 +76,25 @@ async function main(args) {
     return
   }
   if (positionals.length !== 2) throw new Error(usage)
+  const mapFile = values['map-file']
+  if (values.map !== undefined && mapFile !== undefined) throw new Error('Use either --map or --map-file.')
   const number = Number(values.map)
   const deadlineMs = Number(values.timeout ?? 250)
-  if (!Number.isInteger(number) || number < 1 || number > arenas.length) {
+  if (mapFile === undefined && (!Number.isInteger(number) || number < 1 || number > arenas.length)) {
     throw new Error(`Map must be an integer from 1 to ${arenas.length}`)
   }
   if (!Number.isInteger(deadlineMs) || deadlineMs < 1 || deadlineMs > 10000) {
     throw new Error('Timeout must be from 1 to 10000 ms')
   }
-  await initEngine()
+  const { validateArena } = await initEngine()
+  const map =
+    mapFile === undefined ? arenas[number - 1] : await readEditorLayout(mapFile, 'arena', validateArena)
   const [competition, { captains }] = await Promise.all([
     import('../web/arena/competition.js'),
     import('../web/arena/captains.js'),
   ])
   const sides = await Promise.all(positionals.map((specification) => resolveSide(specification, captains)))
-  const transcript = await playDuel(competition, arenas[number - 1], sides, deadlineMs)
+  const transcript = await playDuel(competition, map, sides, deadlineMs)
   if (values.output) await writeFile(values.output, `${JSON.stringify(transcript, null, 2)}\n`)
 
   const scores = [0, 0]

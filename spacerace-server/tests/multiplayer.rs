@@ -110,6 +110,28 @@ async fn recv(socket: &mut Socket, kind: &str) -> Value {
 }
 
 #[tokio::test]
+async fn leaving_receives_a_clean_websocket_close() {
+    use tokio_tungstenite::tungstenite::protocol::{CloseFrame, frame::coding::CloseCode};
+
+    let server = Server::start().await;
+    let mut pilot = server.connect().await;
+    send(&mut pilot, create(true, 0)).await;
+    recv(&mut pilot, "lobby").await;
+    let frame = CloseFrame {
+        code: CloseCode::Normal,
+        reason: "Leaving the lobby".into(),
+    };
+    pilot.close(Some(frame.clone())).await.unwrap();
+    let reply = timeout(Duration::from_secs(5), pilot.next())
+        .await
+        .expect("no close response")
+        .expect("server dropped the socket")
+        .expect("server disconnected without a close handshake");
+    assert_eq!(reply, Message::Close(Some(frame)));
+    assert_eq!(server.rooms().await, json!([]));
+}
+
+#[tokio::test]
 async fn private_lobby_transfers_host_and_releases_room() {
     let server = Server::start().await;
     assert!(

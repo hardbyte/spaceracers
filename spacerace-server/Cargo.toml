@@ -6,6 +6,7 @@ publish.workspace = true
 
 [dependencies]
 axum = { version = "0.8.9", features = ["ws"] }
+futures-util = { version = "0.3.34", features = ["sink"] }
 rand = "0.10.5"
 spacerace-core = { path = "../spacerace-core" }
 spacerace-rooms = { path = "../spacerace-rooms" }
@@ -13,6 +14,5 @@ tokio = { version = "1.55.1", features = ["macros", "net", "rt-multi-thread", "s
 tower-http = { version = "0.7.1", features = ["fs"] }
 
 [dev-dependencies]
-futures-util = "0.3.34"
 serde_json = "1"
 tokio-tungstenite = "0.30.0"

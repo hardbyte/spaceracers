@@ -32,7 +32,8 @@ function collect() {
     const event = JSON.parse(text)
     const snapshot =
       !event.done &&
-      ((event.type === 'state' && event.tick > 0) || (event.type === 'arenaState' && event.state.tick > 0))
+      (((event.type === 'state' || event.type === 'classicState') && event.tick > 0) ||
+        (event.type === 'arenaState' && event.state.tick > 0))
     if (snapshot && waiting) {
       const previous = events.findIndex(([otherKey, , replaceable]) => otherKey === key && replaceable)
       if (previous >= 0) events.splice(previous, 1)

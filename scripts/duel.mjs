@@ -5,6 +5,7 @@ import { pathToFileURL } from 'node:url'
 import { parseArgs } from 'node:util'
 import { setTimeout as delay } from 'node:timers/promises'
 import { circuits, movingGates } from '../web/circuits.js'
+import { readEditorLayout } from './editor-layout.mjs'
 
 const ORDER_BYTES = 4096
 const POLICY_BYTES = 65536
@@ -12,7 +13,7 @@ const DEFAULT_TIMEOUT = 250
 const MAX_DECISIONS_PER_HEAT = (180 * 60) / 15
 const PASS_ENV = ['PATH', 'SystemRoot', 'WINDIR', 'TMPDIR', 'TMP', 'TEMP', 'LANG', 'LC_ALL']
 
-const usage = `Usage: node scripts/duel.mjs [--track 1-6] [--gates] [--timeout 250] [--output transcript.json] AGENT AGENT
+const usage = `Usage: node scripts/duel.mjs [--track 1-6 | --track-file circuit.json] [--gates] [--timeout 250] [--output transcript.json] AGENT AGENT
 
 An agent is a local executable, an .mjs file, a JSON array with the executable
 path and its arguments, or a .json static policy. Timeout is in milliseconds.`
@@ -258,6 +259,7 @@ export async function initEngine() {
     throw error
   }
   engine.initSync({ module: wasm })
+  return engine
 }
 
 async function main(args) {
@@ -266,6 +268,7 @@ async function main(args) {
     allowPositionals: true,
     options: {
       track: { type: 'string' },
+      'track-file': { type: 'string' },
       gates: { type: 'boolean' },
       timeout: { type: 'string' },
       output: { type: 'string' },
@@ -277,25 +280,32 @@ async function main(args) {
     return
   }
   if (positionals.length !== 2) throw new Error(usage)
+  const trackFile = values['track-file']
+  if (values.track !== undefined && trackFile !== undefined)
+    throw new Error('Use either --track or --track-file.')
   const number = Number(values.track ?? 1)
   const timeout = Number(values.timeout ?? DEFAULT_TIMEOUT)
-  if (!Number.isInteger(number) || number < 1 || number > circuits.length)
+  if (trackFile === undefined && (!Number.isInteger(number) || number < 1 || number > circuits.length))
     throw new Error('Track must be an integer from 1 to 6')
   if (!Number.isInteger(timeout) || timeout < 1 || timeout > 10000)
     throw new Error('Timeout must be from 1 to 10000 ms')
 
-  await initEngine()
+  const { validate } = await initEngine()
+  const circuit =
+    trackFile === undefined ? circuits[number - 1] : await readEditorLayout(trackFile, 'circuit', validate)
+  const track = { ...circuit, laps: 1 }
+  if (values.gates && !track.gates?.length) track.gates = movingGates(track)
+  const canonical = JSON.parse(validate(JSON.stringify(track)))
+  if (/\p{Cc}/u.test(canonical.name)) throw new Error('Circuit name must not contain control characters')
   const competition = await import('../web/league/competition.js')
   const agents = await Promise.all(
     positionals.map((specification) => loadAgent(specification, competition.validatePolicy)),
   )
-  const track = { ...circuits[number - 1], laps: 1 }
-  if (values.gates) track.gates = movingGates(track)
-  const duel = await runDuel(competition, agents, track, timeout, Boolean(values.output))
+  const duel = await runDuel(competition, agents, canonical, timeout, Boolean(values.output))
   const heats = duel.heats.map(({ swap, finishTick, results }) => ({ swap, finishTick, results }))
-  const summary = { track: track.name, teams: duel.teams, winner: duel.winner, heats }
+  const summary = { track: canonical.name, teams: duel.teams, winner: duel.winner, heats }
   if (values.output) {
-    const transcript = { version: 1, track, ...duel }
+    const transcript = { version: 1, track: canonical, ...duel }
     await writeFile(values.output, `${JSON.stringify(transcript, null, 2)}\n`)
   }
   console.log(JSON.stringify(summary, null, 2))

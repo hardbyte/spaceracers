@@ -1,15 +1,18 @@
 /**
- * End-to-end smoke test using real Chromium, WebAssembly and WebSockets.
+ * End-to-end smoke test using real browsers, WebAssembly and WebSockets.
  *
  * Once: npm ci && npx playwright install chromium
  * Build: npm run build && cargo build --locked --bin spacerace-server
  * Run:   node tests/browser.mjs
  * Or:    BASE_URL=http://127.0.0.1:5173 CHROME_CHANNEL=chrome node tests/browser.mjs
+ * Other engines: PLAYWRIGHT_BROWSERS_PATH=$PWD/output/browsers BROWSER_ENGINE=webkit node tests/browser.mjs
  *
  * Without BASE_URL an existing release/debug server binary starts on an ephemeral
  * loopback port and is stopped afterward. SERVER_BINARY overrides its location.
  * CHROME_CHANNEL selects an installed Chrome channel instead of bundled Chromium.
- * BROWSER_SCOPE=league, game or finish selects a section (default: all).
+ * BROWSER_ENGINE=webkit or firefox selects another installed Playwright engine.
+ * PLAYWRIGHT_BROWSERS_PATH can select a local browser bundle directory.
+ * BROWSER_SCOPE=league, game, classic, arena, cup or finish selects a section (default: all).
  * The finish scope runs the two-browser race, rematch and host migration.
  * BROWSER_ARTIFACT_DIR optionally saves screenshots when an assertion fails.
  * This script uses fresh isolated profiles and never changes the user's browser.
@@ -20,7 +23,7 @@ import { spawn } from 'node:child_process'
 import { resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { setTimeout as delay } from 'node:timers/promises'
-import { chromium } from 'playwright'
+import { holdControl, launchBrowser, mobileOptions } from './browser-support.mjs'
 import { arenaPlay } from './arena-play.mjs'
 import { finishRace } from './finish.mjs'
 
@@ -222,6 +225,38 @@ async function skin(page, url) {
   await page.getByRole('button', { name: 'Set color to #37b9ff', exact: true }).click()
   await page.getByRole('button', { name: 'Set accent to #ed64cf', exact: true }).click()
   await page.getByRole('button', { name: 'Chevron', exact: true }).click()
+  const button = (name) => page.getByRole('button', { name, exact: true })
+  await button('Insignia').click()
+  const grid = page.locator('.pixel-grid')
+  const bounds = await grid.boundingBox()
+  const painted = grid.locator('button[aria-pressed=true]')
+  await page.mouse.move(bounds.x + bounds.width / 16, bounds.y + bounds.height / 16)
+  await page.mouse.down()
+  await page.mouse.move(bounds.x + (bounds.width * 15) / 16, bounds.y + bounds.height / 16, { steps: 2 })
+  await page.mouse.up()
+  assert.equal(await painted.count(), 8, 'A fast swipe fills every pixel in the line')
+  await button('Undo').click()
+  assert.equal(await painted.count(), 0)
+  await button('Redo').click()
+  assert.equal(await painted.count(), 8)
+  await button('Row 1, column 1').focus()
+  await page.keyboard.press('Space')
+  assert.equal(await painted.count(), 7)
+  await button('Heart stencil').click()
+  await button('Apply design').click()
+  await page.locator('.ship-preview .ship-insignia').waitFor()
+  await button('Ship code').click()
+  const current = await page.getByLabel('Current design').inputValue()
+  assert.equal(current, 'SR1-32-37B9FF-ED64CF-0066FFFF7E3C1800')
+  await button('Close').click()
+  await button('Restore defaults').click()
+  assert.equal(await page.locator('.ship-preview .ship-insignia').count(), 0)
+  await button('Ship code').click()
+  await page.getByLabel('Import another design').fill('SR1-00-invalid')
+  await button('Preview design').click()
+  await page.getByText(/Check the code/).waitFor()
+  await page.getByLabel('Import another design').fill(current)
+  await button('Preview design').click()
   await page.getByRole('button', { name: 'Equip ship', exact: true }).click()
   await boot(page, url)
   await menu(page, 'Ship hangar').click()
@@ -233,11 +268,14 @@ async function skin(page, url) {
     await page.getByRole('button', { name: 'Chevron', exact: true }).getAttribute('aria-pressed'),
     'true',
   )
+  await page.locator('.ship-preview .ship-insignia').waitFor()
   assert.equal(await page.locator('#color').inputValue(), '#37b9ff')
   assert.equal(await page.locator('#accent').inputValue(), '#ed64cf')
   await page.getByRole('button', { name: 'Back', exact: true }).click()
   await screen(page, 'home')
-  console.log('✓ Equipped hull, paint, accent and livery survive a reload')
+  console.log(
+    '✓ Custom insignia painting, undo, keyboard, ship code validation and equipped livery survive a reload',
+  )
 }
 
 async function editor(page, url) {
@@ -298,6 +336,11 @@ async function rooms(url) {
     const host = watch(await hostContext.newPage(), 'host')
     const guest = watch(await guestContext.newPage(), 'guest')
     await Promise.all([boot(host, url), boot(guest, url)])
+    await menu(host, 'Ship hangar').click()
+    await host.getByRole('button', { name: 'Insignia', exact: true }).click()
+    await host.getByRole('button', { name: 'Bolt stencil', exact: true }).click()
+    await host.getByRole('button', { name: 'Apply design', exact: true }).click()
+    await host.getByRole('button', { name: 'Equip ship', exact: true }).click()
     await menu(host, 'Multiplayer').click()
     await host.getByLabel('Pilot name', { exact: true }).fill('QA Host')
     await host.getByRole('button', { name: 'Create room', exact: true }).click()
@@ -320,6 +363,7 @@ async function rooms(url) {
     const guestSocket = await socketOpened
     await screen(guest, 'lobby')
     await host.locator('.grid-entry').filter({ hasText: 'QA Guest' }).waitFor()
+    await guest.locator('.grid-entry').filter({ hasText: 'QA Host' }).locator('.ship-insignia').waitFor()
     await guest.locator('.grid-entry').filter({ hasText: 'QA Host' }).waitFor()
     const times = await finishRace(host, guest, hostSocket, guestSocket)
     await guest.getByText('Waiting for the host to reopen the lobby.').waitFor()
@@ -365,7 +409,12 @@ async function rooms(url) {
     )
     await screen(guest, 'race')
     await pause(guest).click()
-    await guest.getByRole('button', { name: 'Leave room', exact: true }).click()
+    // Let Leave room finish the socket close handshake before disposing the
+    // context, so teardown cannot interrupt an otherwise valid app close.
+    await Promise.all([
+      guestSocket.waitForEvent('close', { timeout }),
+      guest.getByRole('button', { name: 'Leave room', exact: true }).click(),
+    ])
     await screen(guest, 'online')
     await guest.getByRole('heading', { name: 'Multiplayer', exact: true }).waitFor()
     console.log('✓ Rematch starts, guest takes over after host disconnect and leaves cleanly')
@@ -378,12 +427,12 @@ async function rooms(url) {
 }
 
 async function mobile(url) {
-  const context = await browser.newContext({
-    viewport: { width: 390, height: 844 },
-    isMobile: true,
-    hasTouch: true,
-    deviceScaleFactor: 1,
-  })
+  const context = await browser.newContext(
+    mobileOptions(browser, {
+      viewport: { width: 390, height: 844 },
+      deviceScaleFactor: 1,
+    }),
+  )
   try {
     const page = watch(await context.newPage(), 'mobile')
     await boot(page, url)
@@ -407,26 +456,23 @@ async function mobile(url) {
     await thrust.waitFor({ state: 'visible' })
     const box = await thrust.boundingBox()
     assert.ok(box && box.width >= 40 && box.height >= 40, 'Thrust needs a usable touch target')
-    const touch = await context.newCDPSession(page)
+    const touch = await holdControl(page, { x: box.x + box.width / 2, y: box.y + box.height / 2 })
     try {
-      await touch.send('Input.dispatchTouchEvent', {
-        type: 'touchStart',
-        touchPoints: [{ x: box.x + box.width / 2, y: box.y + box.height / 2, id: 1 }],
-      })
       await page.waitForFunction(() => Number(document.querySelector('#speed')?.textContent) > 35)
       assert.ok(
         await thrust.evaluate((button) => button.classList.contains('held')),
-        'Native touch must hold thrust',
+        `${touch.type} must hold thrust`,
       )
     } finally {
-      await touch.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] })
-      await touch.detach()
+      await touch.release()
     }
     await page.waitForFunction(() => !document.querySelector('.touch-controls .held'))
     await pause(page).click()
     await page.getByRole('button', { name: 'Race setup', exact: true }).click()
     await screen(page, 'setup')
-    console.log('✓ Mobile home/hangar/editor/setup/race fit the viewport; native touch thrust works')
+    console.log(
+      `✓ Mobile home/hangar/editor/setup/race fit the viewport; ${touch.type.toLowerCase()} thrust works`,
+    )
   } finally {
     await context.close()
   }
@@ -438,12 +484,12 @@ async function league(url) {
     viewport: { width: 1440, height: 1000 },
     reducedMotion: 'no-preference',
   })
-  const mobileContext = await browser.newContext({
-    viewport: { width: 390, height: 844 },
-    isMobile: true,
-    hasTouch: true,
-    reducedMotion: 'no-preference',
-  })
+  const mobileContext = await browser.newContext(
+    mobileOptions(browser, {
+      viewport: { width: 390, height: 844 },
+      reducedMotion: 'no-preference',
+    }),
+  )
   try {
     const page = watch(await context.newPage(), 'league')
     await page.goto(leagueURL, { waitUntil: 'networkidle' })
@@ -659,15 +705,12 @@ async function classic(page) {
 
 try {
   assert.ok(
-    ['all', 'game', 'league', 'finish', 'arena', 'cup'].includes(scope),
-    'BROWSER_SCOPE must be all, game, league, finish, arena or cup',
+    ['all', 'game', 'league', 'finish', 'arena', 'cup', 'classic'].includes(scope),
+    'BROWSER_SCOPE must be all, game, league, finish, arena, cup or classic',
   )
   const url = await serverURL()
   await waitForServer(url)
-  browser = await chromium.launch({
-    headless: true,
-    ...(process.env.CHROME_CHANNEL ? { channel: process.env.CHROME_CHANNEL } : {}),
-  })
+  browser = await launchBrowser()
   if (scope === 'all' || scope === 'game') {
     const context = await browser.newContext({ viewport: { width: 1440, height: 1000 } })
     const page = watch(await context.newPage(), 'solo')
@@ -681,6 +724,10 @@ try {
     await mobile(url)
   }
   if (scope === 'finish') await rooms(url)
+  if (scope === 'all' || scope === 'classic') {
+    const { classicPlay } = await import('./classic-play.mjs')
+    await classicPlay(browser, url)
+  }
   if (scope === 'all' || scope === 'arena') await arenaPlay(browser, url)
   if (scope === 'all' || scope === 'league') await league(url)
   if (scope === 'all' || scope === 'cup') {

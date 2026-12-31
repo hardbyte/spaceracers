@@ -2,7 +2,9 @@ import { ArenaView } from '../arena/render.js'
 import { angleDelta, clamp } from '../graphics.js'
 import { shipArt } from '../ships.js'
 import { escapeHTML as esc, icon, time } from '../ui.js'
+import { turningPoint } from './breakdown.js'
 import { radioLog } from './radio.js'
+import { bindMomentCopy, momentButton, momentFallback, validateMoment } from './moment.js'
 
 function tween(a, b, t) {
   const mix = (x, y) => x + (y - x) * t
@@ -56,7 +58,7 @@ function scoreLines(round, colors) {
   </div>`
 }
 
-export function arenaPlayer(root, map, round, teams) {
+export function arenaPlayer(root, map, round, teams, { share, moment } = {}) {
   const { frames, decisions, swap } = round
   const limit = frames.at(-1).tick
   const colors = [teams[swap].color, teams[1 - swap].color]
@@ -67,14 +69,16 @@ export function arenaPlayer(root, map, round, teams) {
       skin: { hull: captain.hull, color: captain.color, accent: '#fff3df', pattern: slot >> 1 },
     }
   })
+  const start = validateMoment(share, moment, limit, ships.length)
   const events = deliveries(frames)
+  const highlight = turningPoint(frames)
   const byTeam = [0, 2, 4, 1, 3, 5].map((slot) => slot ^ swap)
   const $ = (selector) => root.querySelector(selector)
   root.innerHTML = `
     <section class="screen">
       <div class="canvas-holder">
         <canvas aria-label="Salvage replay"></canvas>
-        <div class="switch"><button data-view="map" class="chosen">Map</button><button data-view="follow">Follow</button></div>
+        <div class="switch"><button data-view="map">Map</button><button data-view="follow">Follow</button>${share ? momentButton : ''}</div>
         <div id="finish-mark" hidden>Full time</div>
       </div>
       <div class="transport">
@@ -83,6 +87,7 @@ export function arenaPlayer(root, map, round, teams) {
         <input aria-label="Replay position" type="range" min="0" max="${limit}" step="1" value="0">
         <select aria-label="Playback speed">${[0.5, 1, 2, 4, 8].map((r) => `<option ${r === 2 ? 'selected' : ''} value="${r}">${r}×</option>`).join('')}</select>
       </div>
+      ${share ? momentFallback : ''}
     </section>
     <div class="timing">
       <div class="cup-live">${teams.map((t, i) => `<span style="color:${t.color}" data-bank="${i ^ swap}">0</span>`).join('<small class="eyebrow">Banked</small>')}</div>
@@ -110,7 +115,10 @@ export function arenaPlayer(root, map, round, teams) {
         <div>${teams.map((t) => `<b style="color:${t.color}">${esc(t.label)}</b>`).join('')}</div>
       </div>
       ${scoreLines(round, colors)}
-      <div class="trace-notes">Drag across the chart or choose a delivery to watch the approach.</div>
+      <div class="trace-notes">
+        <span>Scrub the score chart or select a ship on the map to trace its last 8 seconds.</span>
+        ${highlight ? `<button class="highlight">${icon('play')}${highlight.draw ? 'Final equalizer' : 'Decisive lead'} · ${time(highlight.tick)}</button>` : ''}
+      </div>
     </section>
     <details class="scoring-log">
       <summary>Deliveries <span>${events.length} in this round</span></summary>
@@ -129,11 +137,12 @@ export function arenaPlayer(root, map, round, teams) {
     trace = $('.trace input'),
     needle = $('.needle')
   const cells = Array.from(root.querySelectorAll('[data-slot]'))
-  let tick = 0,
-    slot = swap,
-    following = false,
+  let currentShips
+  let tick = start?.tick ?? 0,
+    slot = start?.ship ?? swap,
+    following = start?.view === 'follow',
     rate = 2,
-    playing = !reduced,
+    playing = !reduced && !start,
     last = performance.now(),
     raf,
     prior = -1,
@@ -189,7 +198,11 @@ export function arenaPlayer(root, map, round, teams) {
     sceneState.ships.forEach((s, i) => {
       s.target = orders[i % 2][i >> 1].target
     })
-    scene.draw(sceneState, slot, !following, order.target, !following)
+    // Rebuild history from the replay so scrubbing and shared links give
+    // the same flight path as uninterrupted playback.
+    currentShips = sceneState.ships
+    const history = !following && frames.slice(Math.max(0, index - 80), index + 1).map((f) => f.ships[slot])
+    scene.draw(sceneState, slot, !following, order.target, !following, history)
     slider.value = trace.value = tick
     needle.style.left = (100 * tick) / limit + '%'
     $('#position').textContent = time(tick)
@@ -257,17 +270,43 @@ export function arenaPlayer(root, map, round, teams) {
       following = b.dataset.view === 'follow'
       redraw()
     }
+  function watchDelivery(event) {
+    slot = event.slot
+    playing = true
+    following = true
+    rate = 1
+    $('.transport select').value = rate
+    seek(Math.max(0, event.tick - 150))
+    $('.screen').scrollIntoView({ block: 'center', behavior: reduced ? 'instant' : 'smooth' })
+  }
+  if (highlight) $('.highlight').onclick = () => watchDelivery(highlight)
   for (const b of root.querySelectorAll('[data-event]'))
-    b.onclick = () => {
-      const event = events[b.dataset.event]
-      slot = event.slot
-      playing = true
-      following = true
-      rate = 1
-      $('.transport select').value = rate
-      seek(Math.max(0, event.tick - 150))
-      $('.screen').scrollIntoView({ block: 'center', behavior: reduced ? 'instant' : 'smooth' })
+    b.onclick = () => watchDelivery(events[b.dataset.event])
+  function pick(event) {
+    if (following || !scene.camera || !currentShips) return -1
+    const [x, y] = scene.worldAt(event)
+    let nearest = -1,
+      distance = 24 / scene.camera.scale
+    currentShips.forEach((s, i) => {
+      const d = Math.hypot(s.x - x, s.y - y)
+      if (d < distance) {
+        nearest = i
+        distance = d
+      }
+    })
+    return nearest
+  }
+  const canvas = $('canvas')
+  canvas.onpointermove = (event) => {
+    canvas.style.cursor = pick(event) < 0 ? '' : 'pointer'
+  }
+  canvas.onclick = (event) => {
+    const selected = pick(event)
+    if (selected >= 0) {
+      slot = selected
+      redraw()
     }
+  }
   const observer = new ResizeObserver(() => {
     if (!playing) redraw()
   })
@@ -276,7 +315,9 @@ export function arenaPlayer(root, map, round, teams) {
     image.onload = () => {
       if (!playing && !closed) redraw()
     }
+  bindMomentCopy(root, share, () => ({ tick, ship: slot, view: following ? 'follow' : 'map' }))
   redraw()
+  if (start) $('.screen').scrollIntoView({ block: 'start', behavior: 'instant' })
   return () => {
     closed = true
     observer.disconnect()

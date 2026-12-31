@@ -3,6 +3,7 @@ import { icon, escapeHTML as esc, time } from '../ui.js'
 import { shipArt } from '../ships.js'
 import { raceTimeline } from './timeline.js'
 import { drawGates, gatesAt } from '../gates.js'
+import { bindMomentCopy, momentButton, momentFallback, validateMoment } from './moment.js'
 
 function blend(a, b, t) {
   const ships = a.ships.map((s, i) => {
@@ -91,7 +92,7 @@ function readout(n) {
   return Number.isInteger(n) ? String(n) : n.toFixed(2)
 }
 
-export function player(root, track, replay, teams) {
+export function player(root, track, replay, teams, { share, moment } = {}) {
   const { frames, results } = replay
   const limit = frames.at(-1).tick
   const racers = frames[0].ships.map((s) => {
@@ -102,12 +103,13 @@ export function player(root, track, replay, teams) {
       skin: { hull: t.hull, color: t.color, accent: '#fff3df', pattern: s.index },
     }
   })
+  const start = validateMoment(share, moment, limit, racers.length)
   const $ = (selector) => root.querySelector(selector)
   root.innerHTML = `
     <section class="screen">
       <div class="canvas-holder">
         <canvas aria-label="Race replay"></canvas>
-        <div class="switch"><button data-view="map" class="chosen">Circuit</button><button data-view="follow">Chase</button></div>
+        <div class="switch"><button data-view="map">Circuit</button><button data-view="follow">Chase</button>${share ? momentButton : ''}</div>
         <div id="finish-mark" hidden>Finish</div>
       </div>
       <div class="transport">
@@ -116,6 +118,7 @@ export function player(root, track, replay, teams) {
         <input aria-label="Replay position" type="range" min="0" max="${limit}" step="1" value="0">
         <select aria-label="Playback speed">${[0.25, 0.5, 1, 2, 4].map((r) => `<option ${r === 1 ? 'selected' : ''} value="${r}">${r}×</option>`).join('')}</select>
       </div>
+      ${share ? momentFallback : ''}
     </section>
     <div class="timing">
       <div class="timing-head eyebrow"><span>Position</span><span>Speed / Finish</span></div>
@@ -139,14 +142,15 @@ export function player(root, track, replay, teams) {
     <div class="reason"><span class="eyebrow">Decision</span><span id="decision"></span></div>
     <section class="trace" aria-label="Heat telemetry"></section>`
   const reduced = matchMedia('(prefers-reduced-motion:reduce)').matches
-  const stage = new RaceView($('canvas'), track, racers, 0, { camera: 'chase', reduced })
-  const slider = $('input'),
+  const stage = new RaceView($('canvas'), track, racers, start?.ship ?? 0, { camera: 'chase', reduced })
+  const slider = $('.transport input'),
     toggle = $('#toggle'),
     speed = $('select'),
+    views = [...root.querySelectorAll('[data-view]')],
     rows = [...root.querySelectorAll('.vehicle')]
-  let following = false,
-    playing = !reduced,
-    tick = 0,
+  let following = start?.view === 'chase',
+    playing = !reduced && !start,
+    tick = start?.tick ?? 0,
     rate = 1,
     last = performance.now(),
     raf,
@@ -167,6 +171,11 @@ export function player(root, track, replay, teams) {
     toggle.title = label
     toggle.innerHTML = icon(playing ? 'pause' : tick >= limit ? 'refresh' : 'play')
     $('#finish-mark').hidden = tick < limit
+    for (const b of views) {
+      const active = (b.dataset.view === 'follow') === following
+      b.classList.toggle('chosen', active)
+      b.setAttribute('aria-pressed', String(active))
+    }
   }
   function refresh() {
     previous = -1
@@ -259,10 +268,10 @@ export function player(root, track, replay, teams) {
   speed.onchange = () => {
     rate = +speed.value
   }
-  for (const b of root.querySelectorAll('[data-view]'))
+  for (const b of views)
     b.onclick = () => {
       following = b.dataset.view === 'follow'
-      root.querySelectorAll('[data-view]').forEach((el) => el.classList.toggle('chosen', b === el))
+      update()
       refresh()
     }
   rows.forEach((b, i) => {
@@ -279,8 +288,10 @@ export function player(root, track, replay, teams) {
     craft.img.onload = () => {
       if (!playing && !disposed) draw(performance.now())
     }
+  bindMomentCopy(root, share, () => ({ tick, ship: stage.me, view: following ? 'chase' : 'map' }))
   update()
   draw(last)
+  if (start) $('.screen').scrollIntoView({ block: 'start', behavior: 'instant' })
   return () => {
     disposed = true
     observer.disconnect()

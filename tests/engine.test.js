@@ -12,6 +12,7 @@ import { circuits } from '../web/circuits.js'
 import { courses } from '../web/classic.js'
 import {
   ArenaSimulation,
+  classicMap,
   ClassicSimulation,
   initSync,
   sampleGates,
@@ -222,7 +223,7 @@ const attributes = (tag) =>
   Object.fromEntries([...tag.matchAll(/([\w-]+)="([^"]*)"/g)].map(([, k, v]) => [k, v]))
 
 async function loadClassicFixture(course) {
-  // Node has no DOMParser. Read the fixed layout of the archived Tiled fixtures here.
+  // Read the archived Tiled data independently of the parser compiled into Wasm.
   const [xml] = await Promise.all([
     readFile(asset(`maps/${course.id}.tmx`), 'utf8'),
     access(asset(course.skin)),
@@ -272,8 +273,14 @@ const clamp = (value, min, max) => Math.max(min, Math.min(max, value))
 
 for (const course of courses) {
   test(`the archived ${course.name} TMX course fits a real Wasm sprint`, async () => {
-    const geometry = await loadClassicFixture(course)
-    const race = new ClassicSimulation(JSON.stringify(geometry))
+    const source = await loadClassicFixture(course)
+    const geometry = JSON.parse(classicMap(course.id))
+    const toFloat32 = (_, v) => (typeof v === 'number' ? Math.fround(v) : v)
+    assert.deepEqual(
+      JSON.parse(JSON.stringify(geometry, toFloat32)),
+      JSON.parse(JSON.stringify(source, toFloat32)),
+    )
+    const race = new ClassicSimulation(classicMap(course.id))
     const { speed, points } = classicRoutes[course.id]
     let state = JSON.parse(race.state())
     let waypoint = 0
@@ -301,6 +308,30 @@ for (const course of courses) {
     }
   })
 }
+
+test('Classic only accepts registered maps and restores validated online snapshots', () => {
+  assert.throws(() => classicMap('unknown'), /course/i)
+  const map = classicMap('starmap')
+  const reference = new ClassicSimulation(map)
+  const predicted = new ClassicSimulation(map)
+  try {
+    for (let i = 0; i < 50; i++) reference.step(0.1, 1, true)
+    const state = JSON.parse(reference.state())
+    predicted.restore(JSON.stringify({ ...state, retired: false }))
+    assert.equal(predicted.state(), reference.state())
+    assert.throws(() => predicted.restore(JSON.stringify({ ...state, radius: 1 })))
+    assert.throws(() => predicted.restore(JSON.stringify({ ...state, energy: 5 })))
+    assert.throws(() => predicted.restore(JSON.stringify({ ...state, x: -80 })))
+    for (let i = 0; i < 25; i++) {
+      predicted.step(-0.1, 0.6, false)
+      reference.step(-0.1, 0.6, false)
+    }
+    assert.equal(predicted.state(), reference.state())
+  } finally {
+    reference.free()
+    predicted.free()
+  }
+})
 
 for (const map of arenas) {
   test(`all six arena pilots bank cargo on ${map.name} before the clock expires`, () => {

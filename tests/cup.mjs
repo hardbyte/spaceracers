@@ -6,6 +6,7 @@
  * and a temporary CLI recording; no repository data or season results are changed.
  */
 import assert from 'node:assert/strict'
+import { mobileOptions } from './browser-support.mjs'
 import { execFile } from 'node:child_process'
 import { mkdtemp, readFile, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
@@ -80,7 +81,7 @@ async function finalScores(page, round) {
   )
   assert.equal(await page.locator('.trace .needle').evaluate((node) => node.style.left), '100%')
   const paths = await page
-    .locator('.trace svg path')
+    .locator('.trace-plot > svg > path')
     .evaluateAll((elements) =>
       elements.map((el) => ({ path: el.getAttribute('d'), color: el.getAttribute('stroke') })),
     )
@@ -262,12 +263,12 @@ export async function cup(browser, url) {
     viewport: { width: 1440, height: 1000 },
     reducedMotion: 'no-preference',
   })
-  const mobileContext = await browser.newContext({
-    viewport: { width: 390, height: 844 },
-    isMobile: true,
-    hasTouch: true,
-    reducedMotion: 'reduce',
-  })
+  const mobileContext = await browser.newContext(
+    mobileOptions(browser, {
+      viewport: { width: 390, height: 844 },
+      reducedMotion: 'reduce',
+    }),
+  )
   const directory = await mkdtemp(join(tmpdir(), 'spaceracers-cup-browser-'))
   const errors = []
   try {

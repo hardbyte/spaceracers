@@ -1,6 +1,7 @@
 import { icon, escapeHTML as esc, toast } from './ui.js'
 import { profile, player, saveProfile } from './storage.js'
 import { bots, shipArt } from './ships.js'
+import { courses, startClassic } from './classic.js'
 import { startRace } from './race.js'
 import { arenaPicker, arenaStage } from './arena/setup.js'
 import { playArena, fleet } from './arena/play.js'
@@ -19,6 +20,7 @@ export function multiplayer({
   home,
   setup,
   courseStage,
+  classicStage,
   controls,
   code,
   initialArena,
@@ -100,7 +102,7 @@ export function multiplayer({
           ? rooms
               .map(
                 (r) => `<button class="room-row" data-code="${esc(r.code)}">
-          <span><b>${esc(r.trackName)}</b><small>${esc(r.code)} · ${r.arena ? 'Salvage · ' : ''}${r.bots} AI</small></span>
+          <span><b>${esc(r.trackName)}</b><small>${esc(r.code)} · ${r.classic ? 'Classic' : (r.arena ? 'Salvage · ' : '') + r.bots + ' AI'}</small></span>
           <span>${icon('people')} ${r.players}/${r.capacity} ${icon('right')}</span></button>`,
               )
               .join('')
@@ -136,6 +138,7 @@ export function multiplayer({
         setup({
           exit: browser,
           peerMode,
+          createClassic: (classic, isPublic) => connect({ type: 'createClassic', classic, public: isPublic }),
           create: (track, isPublic, count) =>
             connect({ type: 'create', track, public: isPublic, bots: count }),
         })
@@ -228,18 +231,25 @@ export function multiplayer({
           race = null
           lobby()
         } else if (!race && (room.phase === 'countdown' || room.phase === 'racing')) {
-          show('race', '')
-          race = room.arena
-            ? playArena({ root, map: room.arena, exit: leave, online: { room, send } })
-            : startRace({
+          show(room.classic ? 'classic' : 'race', '')
+          race = room.classic
+            ? startClassic({
                 root,
-                track: room.track,
-                mode: 'online',
-                me: room.players.findIndex((p) => p.id === room.you),
-                racers: [...room.players, ...bots(room.bots)],
+                index: courses.findIndex((c) => c.id === room.classic),
                 exit: leave,
                 online: { room, send },
               })
+            : room.arena
+              ? playArena({ root, map: room.arena, exit: leave, online: { room, send } })
+              : startRace({
+                  root,
+                  track: room.track,
+                  mode: 'online',
+                  me: room.players.findIndex((p) => p.id === room.you),
+                  racers: [...room.players, ...bots(room.bots)],
+                  exit: leave,
+                  online: { room, send },
+                })
           onDispose(race.close)
         } else race?.receive(msg)
       } else race?.receive(msg)
@@ -274,7 +284,16 @@ export function multiplayer({
     </section>`,
       leave,
     )
-    $('.stage').replaceWith(room.arena ? arenaStage(room.arena) : courseStage(room.track))
+    $('.stage').replaceWith(
+      room.classic
+        ? classicStage(
+            courses.findIndex((c) => c.id === room.classic),
+            false,
+          )
+        : room.arena
+          ? arenaStage(room.arena)
+          : courseStage(room.track),
+    )
     $('#invite').onclick = async () => {
       const url = new URL(location.href)
       url.hash = ''

@@ -899,3 +899,88 @@
     display: none;
   }
 }
+
+@media (max-width: 760px) and (pointer: coarse) {
+  .editor .editor-back {
+    width: 44px !important;
+    height: 44px !important;
+  }
+  .editor .editor-test,
+  .editor .editor-map-top .icon-btn,
+  .editor-map-bottom .editor-small-btn {
+    min-height: 44px;
+  }
+  .editor .editor-map-top .icon-btn {
+    width: 44px;
+    height: 44px;
+  }
+  .editor-map-bottom > span {
+    display: none;
+  }
+}
+
+@media (max-width: 380px) and (orientation: portrait) and (pointer: coarse) {
+  .editor-map {
+    min-height: 0;
+  }
+  .editor-canvas-wrap {
+    height: clamp(220px, 48dvh, 320px);
+    min-height: 0;
+  }
+  .editor-map-top > span {
+    display: none;
+  }
+  .editor-map-top {
+    justify-content: center;
+  }
+}
+
+@media (max-width: 760px) and (max-height: 420px) and (orientation: landscape) and (pointer: coarse) {
+  .editor {
+    padding: 8px 12px 16px;
+  }
+  .editor-header {
+    flex-wrap: nowrap;
+    gap: 8px;
+    margin-bottom: 6px;
+  }
+  .editor-header h1 {
+    font-size: 25px;
+    margin: 0;
+  }
+  .editor-save-state {
+    order: 0;
+    width: auto;
+    margin: 0 0 0 auto;
+  }
+  .editor .editor-test {
+    margin-left: 0;
+  }
+  .editor-map {
+    display: grid;
+    grid-template:
+      'tools tools' auto
+      'map map' minmax(126px, 1fr)
+      'edit status' auto / auto minmax(0, 1fr);
+    min-height: max(238px, calc(100dvh - 70px));
+  }
+  .editor-map-top {
+    grid-area: tools;
+  }
+  .editor-canvas-wrap {
+    grid-area: map;
+    height: auto;
+    min-height: 0;
+  }
+  .editor-map-bottom {
+    grid-area: edit;
+    padding: 4px 8px;
+  }
+  .editor-status {
+    grid-area: status;
+    padding: 6px 9px;
+  }
+  .editor-status span {
+    display: none;
+  }
+}

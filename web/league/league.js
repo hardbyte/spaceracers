@@ -9,6 +9,7 @@ import { MAX_REPLAY_BYTES } from './replays.js'
 import { runLab, stopSimulations } from './simulate.js'
 import { player } from './viewer.js'
 import { cup } from './cup.js'
+import { readMomentHash } from './moment.js'
 
 const root = document.getElementById('league')
 const $ = (s) => root.querySelector(s)
@@ -151,7 +152,7 @@ function orderText(order) {
     .join(' · ')
 }
 
-function matchPage(match, index, local = false) {
+function matchPage(match, index, local = false, moment) {
   const members = local ? practice.teams : match.teams.map(find)
   const heat = match.heats[index]
   const track = local ? match.track : { ...circuits[heat.course], laps: 1 }
@@ -205,7 +206,7 @@ function matchPage(match, index, local = false) {
       <div class="policy-pair">${members.map((t) => `<a href="#team/${t.id}" class="board"><div class="name">${badge(t)}<b>${esc(t.label)}</b>${icon('arrow')}</div><p>${esc(t.policy.strategy)}</p></a>`).join('')}</div>
     `
     }`
-  stop = player($('#replay'), track, replay, members)
+  stop = player($('#replay'), track, replay, members, local ? undefined : { share: href(index), moment })
 }
 
 function lab() {
@@ -294,7 +295,9 @@ function route() {
   stopSimulations()
   stop?.()
   stop = null
-  const [page, a, b, h] = location.hash.slice(1).split('/')
+  window.scrollTo(0, 0)
+  const { route: hash, moment } = readMomentHash(location.hash)
+  const [page, a, b, h] = hash.slice(1).split('/')
   const circuit = ['season', 'team', 'race', 'lab', 'practice'].includes(page)
   const labPage = ['lab', 'practice', 'arena-lab', 'scrimmage'].includes(page)
   const section =
@@ -315,17 +318,17 @@ function route() {
   })
   const match = matches.find((m) => m.teams[0] === a && m.teams[1] === b)
   try {
-    if (page === 'race' && match && Number.isInteger(+h) && match.heats[+h]) matchPage(match, +h)
+    if (page === 'race' && match && Number.isInteger(+h) && match.heats[+h])
+      matchPage(match, +h, false, moment)
     else if (page === 'team' && find(a)) teamPage(find(a))
     else if (page === 'format') format()
     else if (page === 'practice' && practice && [0, 1].includes(+a)) matchPage(practice, +a, true)
     else if (page === 'lab' || page === 'practice') lab()
     else if (circuit) overview()
-    else stop = showCup(page, a, b, h)
+    else stop = showCup(page, a, b, h, moment)
   } catch (error) {
     failure(error)
   }
-  window.scrollTo(0, 0)
 }
 function failure(error) {
   console.error(error)

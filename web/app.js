@@ -1,5 +1,6 @@
 import { startClassic, courses } from './classic.js'
 import init from './pkg/engine.js'
+import { designDialog, drawInsignia, studio } from './insignia.js'
 import { audio } from './audio.js'
 import { profile, saveProfile, player, loadTracks, saveTracks, record } from './storage.js'
 import { circuits, themes, movingGates } from './circuits.js'
@@ -33,7 +34,7 @@ function show(name, html, goBack) {
   root.onclick = null
   root.oninput = null
   root.onchange = null
-  audio.scene(name === 'race' ? 'race' : 'menu')
+  audio.scene(name === 'race' || name === 'classic' ? 'race' : 'menu')
 }
 
 function pilot() {
@@ -206,7 +207,11 @@ function home() {
 }
 
 function hangar() {
-  const skin = { ...profile.skin }
+  let skin = { ...profile.skin }
+  const apply = (next) => {
+    skin = next
+    paint()
+  }
   show(
     'hangar',
     `<section class="page">${header('Ship hangar', false)}
@@ -232,6 +237,10 @@ function hangar() {
           .join('')}
         <div class="field"><div class="eyebrow">Livery</div>
           <div class="patterns">${patterns.map((p, i) => `<button data-pattern="${i}">${p}</button>`).join('')}</div>
+        </div>
+        <div class="patterns emblem-tools">
+          <button data-action="insignia">${icon('edit')} Insignia</button>
+          <button data-action="code">${icon('copy')} Ship code</button>
         </div>
         <div class="row">${button('reset', 'Restore defaults', 'refresh')}<button class="btn primary stretch" data-action="save">${icon('check')} Equip ship</button></div>
       </div>
@@ -273,7 +282,12 @@ function hangar() {
       home()
       return
     }
-    if (action === 'reset') Object.assign(skin, defaultSkin)
+    if (action === 'insignia') {
+      dialog('Insignia', studio())
+      return drawInsignia(modal, skin, apply)
+    }
+    if (action === 'code') return designDialog(modal, dialog, skin, apply)
+    if (action === 'reset') skin = { ...defaultSkin }
     if (action === 'prev' || action === 'next') skin.hull = (skin.hull + (action === 'prev' ? 3 : 1)) % 4
     if (color) skin[key] = color
     if (pattern != null) skin.pattern = +pattern
@@ -308,15 +322,15 @@ function courseStage(track, selectable = false) {
   return stage
 }
 
-function classicStage(index) {
+function classicStage(index, selectable = true) {
   const course = courses[index]
   const stage = document.createElement('div')
   stage.className = 'stage original-stage'
   stage.innerHTML = `
     <div class="stage-info">
-      ${button('prev', 'Previous map', 'left')}
+      ${selectable ? button('prev', 'Previous map', 'left') : ''}
       <div class="stage-name"><div class="eyebrow">Original map 0${index + 1}</div><h2>${esc(course.name)}</h2></div>
-      ${button('next', 'Next map', 'right')}
+      ${selectable ? button('next', 'Next map', 'right') : ''}
     </div>
     <img class="map-preview" src="classic-assets/${course.skin}" alt="${esc(course.name)} map">
     <div class="stage-stats"><div class="stat"><span class="eyebrow">Format</span><b>Point to point</b></div>
@@ -330,7 +344,8 @@ function setup(host) {
   let track = { ...all[courseIndex] },
     opponents = host ? 0 : 5,
     mode = 0,
-    originalIndex = 0
+    originalIndex = 0,
+    classic = false
   const modes = host
     ? host.peerMode
       ? [['lock', 'Invite only']]
@@ -353,6 +368,14 @@ function setup(host) {
       <div class="panel race-options">
         <div class="stack">
           <div class="segment">${modes.map(([g, l], i) => `<button data-mode="${i}">${icon(g)}${l}</button>`).join('')}</div>
+          ${
+            host
+              ? `<div class="segment" role="group" aria-label="Race format">
+            <button data-format="race">${icon('flag')}Circuit</button>
+            <button data-format="classic">${icon('track')}Classic</button>
+          </div>`
+              : ''
+          }
           <label class="field"><span class="eyebrow">Circuit</span><select id="course"></select></label>
           ${stepper('laps', 'Laps')}${stepper('bots', 'AI rivals')}
           <label class="option"><span class="eyebrow">Moving gates</span><input type="checkbox" id="gates"></label>
@@ -363,7 +386,7 @@ function setup(host) {
       host?.exit || home,
     )
     function change(index) {
-      const original = mode === 2,
+      const original = classic,
         list = original ? courses : all
       if (index != null) {
         const next = (index + list.length) % list.length
@@ -384,7 +407,12 @@ function setup(host) {
     }
     function options() {
       const trial = !host && mode === 1,
-        original = mode === 2
+        original = classic
+      root.querySelectorAll('[data-format]').forEach((el) => {
+        const selected = (el.dataset.format === 'classic') === classic
+        el.classList.toggle('selected', selected)
+        el.setAttribute('aria-pressed', String(selected))
+      })
       root.querySelectorAll('[data-mode]').forEach((el, i) => {
         el.classList.toggle('selected', i === mode)
         el.setAttribute('aria-pressed', String(i === mode))
@@ -415,6 +443,9 @@ function setup(host) {
           : original
             ? 'Race the clock on the original SpaceRaceRS maps. Fly from the blue start zone to the green finish.'
             : ''
+      if (host && classic)
+        $('#best').textContent +=
+          ' Race from blue to green. All pilots start together and can pass through each other.'
       $('#best').hidden = !$('#best').textContent
     }
     change()
@@ -432,17 +463,25 @@ function setup(host) {
       const { action } = b.dataset
       if (b.dataset.mode != null) {
         mode = +b.dataset.mode
+        if (!host) classic = mode === 2
+        return change()
+      }
+      if (b.dataset.format) {
+        classic = b.dataset.format === 'classic'
         return change()
       }
       if (action === 'next' || action === 'prev')
-        return change((mode === 2 ? originalIndex : courseIndex) + (action === 'next' ? 1 : -1))
+        return change((classic ? originalIndex : courseIndex) + (action === 'next' ? 1 : -1))
       if (action === 'laps+' || action === 'laps-') track.laps += action === 'laps+' ? 1 : -1
       if (action === 'bots+' || action === 'bots-') opponents += action === 'bots+' ? 1 : -1
       if (action === 'launch') {
-        if (host) return host.create(track, mode === 1, opponents)
-        if (mode === 2) {
+        if (host)
+          return classic
+            ? host.createClassic(courses[originalIndex].id, mode === 1)
+            : host.create(track, mode === 1, opponents)
+        if (classic) {
           show('classic', '')
-          dispose = startClassic({ root, index: originalIndex, exit: draw })
+          dispose = startClassic({ root, index: originalIndex, exit: draw }).close
           return
         }
         return solo(track, mode === 1 ? 'trial' : 'race', mode === 1 ? 0 : opponents, draw)
@@ -485,6 +524,7 @@ function online(code, initialArena) {
     home,
     setup,
     courseStage,
+    classicStage,
     controls,
     code,
     initialArena,

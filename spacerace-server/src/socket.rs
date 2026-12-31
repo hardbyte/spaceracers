@@ -8,6 +8,7 @@ use axum::{
     http::StatusCode,
     response::{IntoResponse, Response},
 };
+use futures_util::SinkExt;
 use spacerace_rooms::{MESSAGE_LIMIT, OUTBOUND_CAPACITY, Peer as RoomPeer, error_message};
 use tokio::{
     sync::{mpsc, watch},
@@ -115,7 +116,12 @@ async fn run(hub: Arc<Hub>, mut socket: WebSocket) {
                         .message(id, &data, hub.origin.elapsed(), rand::random),
                     Message::Binary(_) => hub.rooms.lock().unwrap()
                         .error(id, "Send commands as JSON text"),
-                    Message::Close(_) => break,
+                    Message::Close(_) => {
+                        // Tungstenite queued the peer's close reply while reading.
+                        // Deliver it before dropping TCP so browsers see a clean exit.
+                        let _ = time::timeout(WRITE_TIMEOUT, socket.flush()).await;
+                        break;
+                    }
                     Message::Ping(_) | Message::Pong(_) => (),
                 }
             }

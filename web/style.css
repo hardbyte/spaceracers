@@ -865,8 +865,8 @@ kbd {
 .ship-preview svg {
   position: absolute;
   width: 70%;
-  max-height: 103%;
-  transform: rotate(-28deg);
+  max-height: 94%;
+  transform: translateY(-4%) rotate(-28deg);
   filter: drop-shadow(-20px 26px 17px #050b1ea6);
 }
 .hulls {
@@ -1103,5 +1103,120 @@ kbd {
   }
   .segment button {
     font-size: 15px;
+  }
+}
+
+.emblem-tools .icon {
+  color: #8edbff;
+  margin-right: 0.22em;
+}
+#modal:has(.insignia-studio) {
+  width: min(94vw, 740px);
+}
+.insignia-studio {
+  line-height: 1.45;
+  gap: 18px;
+}
+.insignia-work {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  gap: 20px;
+}
+.pixel-grid {
+  display: grid;
+  align-self: center;
+  grid-template-columns: repeat(8, 1fr);
+  grid-template-rows: repeat(8, 1fr);
+  aspect-ratio: 1;
+  width: 100%;
+  touch-action: none;
+  user-select: none;
+  border-radius: 5px;
+  background: #030e20;
+  outline: 1px solid #7793bb77;
+}
+.pixel-grid button {
+  cursor: crosshair;
+  transition: none;
+  min-width: 0;
+  padding: 0;
+  border: 1px solid #38516e7a;
+}
+.pixel-grid button[aria-pressed='true'] {
+  background: var(--cream);
+}
+.pixel-grid button:hover,
+.pixel-grid button:focus-visible {
+  box-shadow: inset 0 0 0 3px var(--orange);
+  outline: none;
+}
+.stamp-samples {
+  display: grid;
+  gap: 12px;
+  grid-template-rows: 1fr auto;
+}
+.stamp-preview {
+  position: relative;
+  border-radius: 6px;
+  background: radial-gradient(ellipse at top, #314f72, #05132b);
+}
+.stamp-preview svg {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  transform: rotate(-18deg);
+}
+.stencils,
+.stamp-tools {
+  display: flex;
+  gap: 8px;
+}
+.stencils button,
+.stamp-tools button {
+  flex: 1;
+  min-width: 0;
+  padding: 0;
+}
+.stencils svg {
+  width: 22px;
+}
+.stamp-tools .btn {
+  font-size: 18px;
+}
+#share-design {
+  font-family: ui-monospace, monospace;
+  font-size: 14px;
+}
+@media (max-width: 610px) {
+  .insignia-work {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 12px;
+  }
+  .pixel-grid {
+    max-width: 270px;
+    margin: auto;
+  }
+  .stamp-samples {
+    grid-template-columns: minmax(0, 1fr) auto;
+    grid-template-rows: 100px;
+  }
+  .stencils {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+  }
+  #modal:has(.insignia-studio) {
+    width: min(96vw, 380px);
+    padding: 16px;
+  }
+  #modal:has(.insignia-studio) .panel-head {
+    margin-bottom: 10px;
+  }
+  .insignia-studio {
+    gap: 12px;
+    font-size: 14px;
+  }
+  .emblem-tools {
+    font-size: 14px;
   }
 }

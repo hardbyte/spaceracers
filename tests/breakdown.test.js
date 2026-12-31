@@ -5,7 +5,7 @@ import { initSync } from '../web/pkg/engine.js'
 import { playRound } from '../web/arena/competition.js'
 import { arenas } from '../web/arena/maps.js'
 import { captains } from '../web/arena/captains.js'
-import { breakdown, stats } from '../web/league/breakdown.js'
+import { breakdown, stats, turningPoint } from '../web/league/breakdown.js'
 
 initSync({ module: await readFile(new URL('../web/pkg/engine_bg.wasm', import.meta.url)) })
 const ships = (values = {}) =>
@@ -154,4 +154,22 @@ test('real WASM rounds agree with cargo transitions and final scores in both sta
     assert.ok(html.indexOf(captains[0].label) < html.indexOf(captains[1].label))
     assert.match(html, /Direct signal-to-signal orders/)
   }
+})
+
+test('score highlights follow the final change of leader and group simultaneous deliveries', () => {
+  const score = (tick, a, b) => ({ scores: [a, b], ...frame(tick, { 2: { banked: a }, 5: { banked: b } }) })
+  const frames = [
+    score(0, 0, 0),
+    score(6, 0, 2),
+    score(12, 3, 2),
+    score(18, 5, 5),
+    score(24, 6, 8),
+    score(30, 7, 8),
+  ]
+  assert.equal(turningPoint(frames.slice(0, 1)), null)
+  assert.deepEqual(turningPoint(frames.slice(0, 3)), { tick: 12, slot: 2, draw: false })
+  assert.deepEqual(turningPoint(frames.slice(0, 4)), { tick: 18, slot: 5, draw: true })
+  assert.deepEqual(turningPoint(frames), { tick: 24, slot: 5, draw: false })
+  assert.deepEqual(turningPoint([...frames, score(36, 8, 8)]), { tick: 36, slot: 2, draw: true })
+  assert.equal(turningPoint([score(0, 0, 0), score(6, 1, 1)]), null)
 })

@@ -128,7 +128,7 @@ export function cup(root, data, exhibition) {
       <a class="btn primary" href="#team/${c.id}">Circuit strategy ${icon('arrow')}</a>
     </section>`
   }
-  function matchPage(match, index, local = false) {
+  function matchPage(match, index, local = false, moment) {
     if (!match || !Number.isInteger(index) || !match.rounds[index]) return overview()
     const entry = match.rounds[index]
     const direct = match === exhibition
@@ -184,7 +184,7 @@ export function cup(root, data, exhibition) {
           .join('')}</div>
         <div class="policy-pair">${teams.map(strategyLink).join('')}</div>`
       }`
-    return arenaPlayer($('#replay'), map, round, teams)
+    return arenaPlayer($('#replay'), map, round, teams, local ? undefined : { share: href(index), moment })
   }
   function lab() {
     const maps = [...arenas, ...loadArenas()]
@@ -243,12 +243,14 @@ export function cup(root, data, exhibition) {
         show,
       )
   }
-  return (page, a, b, h) => {
-    if (page === 'command') return matchPage(exhibition, Number(a || 0))
+  return (page, a, b, h, moment) => {
+    if (page === 'command') return matchPage(exhibition, Number(a || 0), false, moment)
     if (page === 'salvage')
       return matchPage(
         matches.find((m) => m.teams[0] === a && m.teams[1] === b),
         +h,
+        false,
+        moment,
       )
     if (page === 'captain') return captain(a)
     if (page === 'scrimmage' && practice) return matchPage(practice, +a, true)
