@@ -12,7 +12,7 @@
  * CHROME_CHANNEL selects an installed Chrome channel instead of bundled Chromium.
  * BROWSER_ENGINE=webkit or firefox selects another installed Playwright engine.
  * PLAYWRIGHT_BROWSERS_PATH can select a local browser bundle directory.
- * BROWSER_SCOPE=league, game, classic, arena, cup, blood or finish selects a section (default: all).
+ * BROWSER_SCOPE=league, game, classic, arena, cup, blood, starter or finish selects a section (default: all).
  * The finish scope runs the two-browser race, rematch and host migration.
  * BROWSER_ARTIFACT_DIR optionally saves screenshots when an assertion fails.
  * This script uses fresh isolated profiles and never changes the user's browser.
@@ -705,8 +705,8 @@ async function classic(page) {
 
 try {
   assert.ok(
-    ['all', 'game', 'league', 'finish', 'arena', 'cup', 'blood', 'classic'].includes(scope),
-    'BROWSER_SCOPE must be all, game, league, finish, arena, cup, blood or classic',
+    ['all', 'game', 'league', 'finish', 'arena', 'cup', 'blood', 'starter', 'classic'].includes(scope),
+    'BROWSER_SCOPE must be all, game, league, finish, arena, cup, blood, starter or classic',
   )
   const url = await serverURL()
   await waitForServer(url)
@@ -737,6 +737,10 @@ try {
   if (scope === 'all' || scope === 'blood') {
     const { bloodView } = await import('./blood-view.mjs')
     await bloodView(browser, url, watch)
+  }
+  if (scope === 'all' || scope === 'starter') {
+    const { starterView } = await import('./starter-view.mjs')
+    await starterView(browser, url, watch)
   }
   assert.deepEqual(issues, [], 'Browser console/page errors')
   console.log('All game browser smoke tests passed.')

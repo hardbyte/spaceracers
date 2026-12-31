@@ -10,6 +10,7 @@ import { runLab, stopSimulations } from './simulate.js'
 import { player } from './viewer.js'
 import { cup } from './cup.js'
 import { bloodCup } from './blood.js'
+import { starterChallenge } from './starter.js'
 import { readMomentHash } from './moment.js'
 
 const root = document.getElementById('league')
@@ -93,6 +94,7 @@ function format() {
     <h2>Blood Cup</h2>
     <p>Each entrant wrote a <a href="../blood/challenge.txt">Blood function</a> that scores a trip for one ship. The tournament compiles these functions to WebAssembly. Each second, the same navigator estimates travel times and finds the best combined score for three ships with distinct destinations. A full ship returns home automatically. The highest total banked across all opponents wins.</p>
     <p>Open a <a href="#blood">Blood Cup replay</a> to see the bids behind each assignment. Bid scales differ between models. Compare alternative signals for the same captain. Only banked points count toward the standings.</p>
+    <p>In the separate <a href="#starter">Starter challenge</a>, every entrant faces the same sample program. Scores show the margin against that one opponent. You can bring your own captain’s results to the same table.</p>
     <div class="kicker">Season 01</div>
     <h2>Salvage Cup</h2>
     <p>Each captain wrote a <a href="../arena/challenge.txt">JavaScript program</a> to coordinate all three ships. Once a second, both captains receive the same positions, cargo, energy, prior orders and wall locations. Each picks a destination and a boost setting for each ship. A shared navigator flies the routes.</p>
@@ -308,7 +310,8 @@ async function route() {
   const [page, a, b, h] = hash.slice(1).split('/')
   const circuit = ['season', 'team', 'race', 'lab', 'practice'].includes(page)
   const labPage = ['lab', 'practice', 'arena-lab', 'scrimmage', 'choices'].includes(page)
-  const blood = page === 'blood' || page === 'blood-motion'
+  const challenge = page === 'starter' || page === 'challenge'
+  const blood = page === 'blood' || page === 'blood-motion' || challenge
   let section = circuit ? 'season' : 'cup'
   if (blood) section = 'blood'
   if (page === 'format') section = 'format'
@@ -316,11 +319,17 @@ async function route() {
   document.getElementById('lab-link').href = circuit ? '#lab' : '#arena-lab'
   const path = blood ? '../blood/' : circuit ? '' : '../arena/'
   document.getElementById('prompt-link').href = path + (page === 'command' ? 'briefing.txt' : 'challenge.txt')
-  document.getElementById('scores-link').href = path + (page === 'command' ? 'command.json' : 'results.json')
+  const results = document.getElementById('scores-link')
+  results.href = path + (challenge ? 'starter.json' : page === 'command' ? 'command.json' : 'results.json')
+  results.textContent = challenge ? 'Starter results JSON' : 'Results JSON'
   document.querySelectorAll('.bar nav a').forEach((link) => {
     link.classList.toggle('here', link.hash === '#' + section)
   })
   try {
+    if (challenge) {
+      stop = starterChallenge(root, page, a, b, h, moment)
+      return
+    }
     if (blood) {
       stop = bloodCup(root, page, a, b, h, moment)
       return

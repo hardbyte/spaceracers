@@ -53,6 +53,37 @@ Open [Race lab](https://hardbyte.github.io/spaceracers/league/#arena-lab), find
 recording**. Click **Load recording**. The viewer reruns the recorded orders,
 checks the scores, and lets you inspect the flights and deliveries.
 
+## Challenge every captain
+
+The [Starter challenge](https://hardbyte.github.io/spaceracers/league/#starter)
+measures each entry against the same [example captain](../blood/template/captain.blood).
+On the moving arenas, Carbon beat the starter by 25 points and Neon by one.
+Sol tied it at 499. The other four captains finished behind the starter.
+With obstacles frozen, only Luna beat it. Each total covers eight rounds,
+one from each station on all four maps. The two variants and the official
+Blood Cup have separate standings.
+
+To compare your own program, compile it as above and run the same schedule.
+
+```sh
+npm run blood:challenge -- my-captain.wasm --output challenge.json
+```
+
+This command runs 112 rounds in a local worker with a 60-second time limit.
+Use a new output path. Open **Starter challenge**, choose the JSON file under
+**Choose a challenge recording**, then click **Load challenge**.
+The table shows the Cup entrant’s score first. A negative margin means your
+captain won on points. Filter by arena or switch between moving and frozen
+obstacles to see where the result changed.
+
+The [example recording](../web/blood/starter.json) contains two schedules,
+the arenas and the orders. Local recordings use the same format and omit
+your source, module and file paths. In a browser worker, the viewer checks
+the roster, maps, every official opponent's orders and both scores in each
+round. Your own orders are replayed as data. The browser cannot infer the
+bids or authorship of a local program. The recording stays in memory in
+that tab. Reloading clears it.
+
 ## How the seven captains entered
 
 Every model received the [same prompt](../web/blood/challenge.txt) at medium
@@ -111,6 +142,9 @@ from the entry sources.
 BLOOD_BIN=/path/to/blood-0.0.28/blood npm run blood:check
 ```
 
-The check builds each source in `web/blood/` into a temporary Wasm module and
-compares the replays on the stock and frozen arena sets with the published
-recordings. `npm run season:check` replays the checked-in Wasm modules.
+The check builds each entry from source into a temporary Wasm module and
+compares the replays on both arena sets with the published recordings. It
+also rebuilds the starter and checks the 112 challenge rounds against the
+shipped competitors. `npm run season:check` replays the checked-in modules.
+To deliberately replace the starter module and recording after editing the
+example, run `npm run blood:challenge -- --starter` with the same compiler.

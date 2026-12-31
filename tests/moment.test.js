@@ -9,6 +9,8 @@ test('an official moment preserves replay identity, ship slot and camera', () =>
     ['#motion/sol/terra/2', 'follow'],
     ['#blood/astra/luna/3', 'map'],
     ['#blood-motion/astra/luna/3', 'follow'],
+    ['#starter/moving/carbon/1', 'map'],
+    ['#starter/frozen/opus55/6', 'follow'],
     ['#command/1', 'follow'],
   ]) {
     const moment = { tick: 1234, ship: 5, view }
@@ -89,6 +91,8 @@ test('invalid fragment values fall back to the replay without applying a moment'
   assert.deepEqual(readMomentHash(route), { route, moment: null })
   const local = '#scrimmage/0?tick=0&ship=1&view=map'
   assert.equal(readMomentHash(local).moment, null)
+  for (const route of ['#challenge/moving/astra/0', '#starter/cup/astra/0', '#starter/frozen/bogus/1'])
+    assert.equal(readMomentHash(`${route}?tick=60&ship=0&view=map`).moment, null)
 })
 
 test('recording bounds allow the exact final tick and reject unknown ship slots', () => {

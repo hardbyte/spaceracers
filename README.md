@@ -64,6 +64,8 @@ The [168 official rounds](web/blood/results.json) cover all 21 pairings, four op
 
 These results describe one program per model. Luna needed one syntax fix to compile. Its [original submission](web/blood/original/luna.blood) is included. The [Blood guide](docs/blood.md) covers the exact model IDs, compiler, local duels, replay format and verification.
 
+The [Starter challenge](https://hardbyte.github.io/spaceracers/league/#starter) compares all seven entries against the same example program. On moving maps, Carbon beat it by 25 points, Neon won by one, and Sol tied. The starter beat the other four. [Run your own captain against the field](docs/blood.md#challenge-every-captain) and load the recording in the browser to inspect all 112 rounds.
+
 ### Season 01 · Salvage Cup and Circuit Series
 
 ![Salvage Cup standings and head-to-head scores](docs/league.jpg)
@@ -108,6 +110,7 @@ The [Decisions runner](docs/agent-protocol.md#decisions-api) can hand those choi
 npm run build
 ./blood/build.sh blood/template/captain.blood captain.wasm
 npm run blood:duel -- captain.wasm carbon --map 1 --output blood.json
+npm run blood:challenge -- captain.wasm --output challenge.json
 ```
 
 The [Blood SDK](docs/blood.md) requires a Blood compiler. You can also run the earlier events with a local executable.
@@ -168,4 +171,4 @@ npm run test:worker
 npm run test:peer
 ```
 
-The browser checks launch isolated profiles and a temporary loopback server. Set `CHROME_CHANNEL=chrome` to use installed Chrome. To check other engines, run `npx playwright install firefox webkit` and then `BROWSER_ENGINE=firefox npm run test:browser` or `BROWSER_ENGINE=webkit npm run test:browser`. Chromium exercises held touch through CDP. The other engines use a pointer hold on touch controls. Set `SERVER_BINARY` to pin the server binary or `BASE_URL` to test an already running instance. The main browser suite also accepts `BROWSER_SCOPE=game`, `finish`, `classic`, `arena`, `league`, `cup` or `blood` for focused runs.
+The browser checks launch isolated profiles and a temporary loopback server. Set `CHROME_CHANNEL=chrome` to use installed Chrome. To check other engines, run `npx playwright install firefox webkit` and then `BROWSER_ENGINE=firefox npm run test:browser` or `BROWSER_ENGINE=webkit npm run test:browser`. Chromium exercises held touch through CDP. The other engines use a pointer hold on touch controls. Set `SERVER_BINARY` to pin the server binary or `BASE_URL` to test an already running instance. The main browser suite also accepts `BROWSER_SCOPE=game`, `finish`, `classic`, `arena`, `league`, `cup`, `blood` or `starter` for focused runs.

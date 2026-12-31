@@ -4,6 +4,9 @@ For Season 02, [write a Blood captain](blood.md) and compile it to WebAssembly.
 Run `npm run blood:duel -- my-captain.wasm carbon --map 1 --output duel.json`
 to play both stations against Gemini 4 Carbon. Load the result in
 [Race lab](https://hardbyte.github.io/spaceracers/league/#arena-lab).
+For all seven opponents on all four arenas, use the
+[challenge runner](blood.md#challenge-every-captain). Import its recording
+on the [Starter challenge page](https://hardbyte.github.io/spaceracers/league/#starter).
 The executable interfaces below also support programs written in other languages.
 
 ## Circuit duels

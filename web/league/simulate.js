@@ -6,7 +6,7 @@ export function stopSimulations() {
   for (const job of jobs) job.abort()
 }
 
-function simulate(task, input, signal) {
+function simulate(task, input, signal, onProgress) {
   return new Promise((resolve, reject) => {
     const worker = new Worker(new URL('./worker.js', import.meta.url), { type: 'module' })
     const cancel = () => {
@@ -19,6 +19,10 @@ function simulate(task, input, signal) {
       worker.terminate()
     }
     worker.onmessage = ({ data }) => {
+      if (data.progress) {
+        onProgress(data.progress)
+        return
+      }
       close()
       if (data.error) reject(new Error(data.error))
       else resolve(data.result)
@@ -53,7 +57,9 @@ export async function runLab(event, prepare, show) {
   try {
     const { task, input, context } = await prepare(form.elements)
     if (job.signal.aborted || !form.isConnected) return
-    const result = await simulate(task, input, job.signal)
+    const result = await simulate(task, input, job.signal, ({ done, total }) => {
+      button.textContent = `Checked ${done} / ${total} rounds`
+    })
     if (!job.signal.aborted && form.isConnected) show(result, context)
   } catch (error) {
     if (job.signal.aborted || !form.isConnected) return

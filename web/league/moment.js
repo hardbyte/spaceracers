@@ -11,6 +11,8 @@ function isReplayRoute(route) {
   if (typeof route !== 'string') return false
   const [page, a, b, round, ...extra] = route.split('/')
   if (page === '#command') return b === undefined && readIndex(a) !== null
+  if (page === '#starter')
+    return (a === 'moving' || a === 'frozen') && entrants.has(b) && readIndex(round) !== null && !extra.length
   const blood = page === '#blood' || page === '#blood-motion'
   const allowed = blood ? entrants : teams
   return (

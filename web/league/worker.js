@@ -3,9 +3,26 @@ import { practiceCaptain } from '../arena/captains.js'
 import { playRound, replaySalvage } from '../arena/competition.js'
 import { selectorMatch } from '../arena/selector-match.js'
 import { practiceDuel, replayDuel } from './replays.js'
+import { checkChallengeRound, verifyChallenge } from '../blood/challenge.js'
+import { loadCaptain } from '../blood/runtime.js'
 
 async function run(task, input) {
   switch (task) {
+    case 'challengeFile': {
+      const data = verifyChallenge(JSON.parse(input))
+      const total = 2 * data.moving.matches.reduce((n, match) => n + match.rounds.length, 0)
+      let done = 0
+      self.postMessage({ progress: { done, total } })
+      const crews = await Promise.all(data.models.map(([id]) => loadCaptain(id)))
+      for (const { arenas, matches } of [data.moving, data.frozen]) {
+        for (const [i, match] of matches.entries()) {
+          for (const round of match.rounds) checkChallengeRound(round, [crews[i], {}], arenas[round.arena])
+          done += match.rounds.length
+          self.postMessage({ progress: { done, total } })
+        }
+      }
+      return data
+    }
     case 'arenaPractice': {
       const { map, ids } = input
       const crews = await Promise.all(ids.map(practiceCaptain))

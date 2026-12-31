@@ -50,20 +50,30 @@ function captainOptions(selected = 0) {
     <optgroup label="Blood Cup">${entries.map((c) => `<option value="blood/${c.id}">${esc(c.label)} · Blood</option>`).join('')}</optgroup>`
 }
 
-export function showSalvageMatch(root, match, index, { local = false, direct = false, moment } = {}) {
+export function showSalvageMatch(
+  root,
+  match,
+  index,
+  { local = false, direct = false, moment, challenge } = {},
+) {
   const entry = match.rounds[index]
-  const map = local || direct ? match.map : arenas[entry.arena]
+  const map = challenge?.map ?? (local || direct ? match.map : arenas[entry.arena])
   const teams = match.crews ?? match.teams.map(find)
-  const round = local ? entry : match.blood ? replayBids(entry, teams) : replayRound(map, entry, index % 2)
-  const href = (i) => (direct ? '#command/' + i : local ? '#scrimmage/' + i : link(match, i))
+  const round =
+    challenge?.round ??
+    (local ? entry : match.blood ? replayBids(entry, teams) : replayRound(map, entry, index % 2))
+  const href = (i) =>
+    challenge ? challenge.link(i) : direct ? '#command/' + i : local ? '#scrimmage/' + i : link(match, i)
   const score = [0, 1].map((i) => sum(match.rounds, i))
-  const [back, label] = local
-    ? match.demo
-      ? ['#choices', 'Fleet choices']
-      : ['#arena-lab', 'Race lab']
-    : match.blood
-      ? ['#blood', 'Blood Cup']
-      : ['#cup', 'Salvage Cup']
+  const [back, label] = challenge
+    ? [challenge.back, challenge.label]
+    : local
+      ? match.demo
+        ? ['#choices', 'Fleet choices']
+        : ['#arena-lab', 'Race lab']
+      : match.blood
+        ? ['#blood', 'Blood Cup']
+        : ['#cup', 'Salvage Cup']
   root.innerHTML = `<a class="back-link" href="${back}">${icon('back')} ${label}</a>
       <div class="series">
       ${teams
@@ -73,7 +83,7 @@ export function showSalvageMatch(root, match, index, { local = false, direct = f
       </div>`,
         )
         .join(
-          `<div class="series-score"><span class="eyebrow">${direct ? 'Exhibition' : local ? 'Duel' : 'Series'} points</span><strong>${score[0]} <i>–</i> ${score[1]}</strong></div>`,
+          `<div class="series-score"><span class="eyebrow">${challenge?.kind ?? (direct ? 'Exhibition' : local ? 'Duel' : 'Series')} points</span><strong>${score[0]} <i>–</i> ${score[1]}</strong></div>`,
         )}
       </div>
       <div class="broadcast arena-broadcast">
@@ -109,15 +119,19 @@ export function showSalvageMatch(root, match, index, { local = false, direct = f
           </div>`
           })
           .join('')}</div>
-        <div class="cup-links">${match.blood ? teams.map((t) => `<a href="../#salvage/${t.id}">Play against ${esc(t.label)} ${icon('arrow')}</a>`).join('') : ''}<a href="${match.blood ? '#blood-motion' : '#motion'}/${match.teams.join('/')}/${index}">Compare this round with frozen obstacles ${icon('arrow')}</a></div>
+        ${
+          challenge
+            ? challenge.links
+            : `<div class="cup-links">${match.blood ? teams.map((t) => `<a href="../#salvage/${t.id}">Play against ${esc(t.label)} ${icon('arrow')}</a>`).join('') : ''}<a href="${match.blood ? '#blood-motion' : '#motion'}/${match.teams.join('/')}/${index}">Compare this round with frozen obstacles ${icon('arrow')}</a></div>
         <div class="policy-pair">${teams.map(strategyLink).join('')}</div>`
+        }`
       }`
   return arenaPlayer(
     root.querySelector('#replay'),
     map,
     round,
     teams,
-    local ? undefined : { share: href(index), moment },
+    local || challenge?.local ? undefined : { share: href(index), moment },
   )
 }
 
@@ -288,6 +302,7 @@ export function cup(root, data, exhibition) {
         <label class="field">Choose a Salvage recording<input type="file" accept=".json,application/json" required></label>
         <button class="btn">Load recording ${icon('upload')}</button>
       </form>
+      <p>Have a full Blood challenge recording? <a href="#starter">Compare your captain against the field ${icon('arrow')}</a></p>
     </section>`
     function show(result, crews) {
       practice = {

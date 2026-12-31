@@ -118,6 +118,11 @@ function overview(root) {
     <section class="blood-highlights"><div class="panel-head"><h2>Deciding moments</h2><span class="eyebrow">Press play from 6 seconds out</span></div>
       <div id="blood-picks"></div>
     </section>
+    <section class="starter-invite board">
+      <div><div class="kicker">Outside the standings</div><h2>Starter challenge</h2>
+      <p>How many entries can beat the example Blood captain? Check each matchup or try your own program against all seven.</p></div>
+      <a class="btn" href="#starter">Compare captains ${icon('arrow')}</a>
+    </section>
     <section class="brief"><div><h2>One function, three ships</h2>
       <p>Each model wrote a Blood function that bids for cores on behalf of each ship. Every second, a shared navigator assigns the best combination of distinct targets. Open a replay to inspect bids or choose a captain to read the code.</p>
       <p>Each pair plays both stations on every map. The table ranks these submissions by total points delivered. The prompts match, but different providers’ effort settings and system instructions can vary.</p></div>

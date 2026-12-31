@@ -17,7 +17,7 @@ Each side is an official Blood captain ID or a local .wasm file. The default map
 is 1. Timeout is the wall-clock limit in milliseconds for both rounds combined.
 Choose a new output path for the Race lab recording.`
 
-async function readWasm(path) {
+export async function readWasm(path) {
   const file = await open(path, constants.O_RDONLY | (constants.O_NONBLOCK ?? 0))
   try {
     const details = await file.stat()
@@ -63,22 +63,18 @@ async function loadSide(specification) {
   }
 }
 
-async function playInWorker(map, sides, timeout) {
-  const worker = new Worker(new URL('./blood-worker.mjs', import.meta.url), {
-    workerData: { map, sides },
-    transferList: sides.map(({ bytes }) => bytes.buffer),
-    execArgv: [],
-  })
+export async function runBloodWorker(script, workerData, transferList, timeout, label) {
+  const worker = new Worker(script, { workerData, transferList, execArgv: [] })
   let timer
   try {
     return await new Promise((accept, reject) => {
-      timer = setTimeout(() => reject(new Error(`Blood duel timed out after ${timeout} ms`)), timeout)
-      worker.once('message', ({ rounds, error }) => {
+      timer = setTimeout(() => reject(new Error(`${label} timed out after ${timeout} ms`)), timeout)
+      worker.once('message', ({ error, ...result }) => {
         if (error) reject(new Error(error))
-        else accept(rounds)
+        else accept(result)
       })
       worker.once('error', reject)
-      worker.once('exit', (code) => reject(new Error(`Blood duel worker exited before completing (${code})`)))
+      worker.once('exit', (code) => reject(new Error(`${label} worker exited before completing (${code})`)))
     })
   } finally {
     clearTimeout(timer)
@@ -120,7 +116,13 @@ async function main(args) {
       ? JSON.parse(validateArena(JSON.stringify(arenas[number - 1])))
       : await readEditorLayout(mapFile, 'arena', validateArena)
   const sides = await Promise.all(positionals.map(loadSide))
-  const rounds = await playInWorker(map, sides, timeout)
+  const { rounds } = await runBloodWorker(
+    new URL('./blood-worker.mjs', import.meta.url),
+    { map, sides },
+    sides.map(({ bytes }) => bytes.buffer),
+    timeout,
+    'Blood duel',
+  )
   const teams = sides.map(({ name }) => name)
   const text = `${JSON.stringify({ version: 1, mode: 'salvage', teams, map, rounds })}\n`
   const { replaySalvage } = await import('../web/arena/competition.js')
