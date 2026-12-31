@@ -87,6 +87,7 @@ export function bidPanel(root, map, { frames, swap, decisions }, teams, seek) {
         <button type="button" data-bid-next aria-label="Next second" title="Next second">${icon('right')}</button>
       </div>
     </header>
+    <p class="bid-snapshot" hidden></p>
     <div class="bid-fleets">${teams.map((team, index) => fleetMarkup(team, index ^ swap)).join('')}</div>
     <article class="bid-order" aria-label="Selected ship’s order">
       <h3 data-bid-destination></h3>
@@ -107,6 +108,7 @@ export function bidPanel(root, map, { frames, swap, decisions }, teams, seek) {
   const previous = $('[data-bid-prev]')
   const next = $('[data-bid-next]')
   const clock = $('[data-bid-time]')
+  const snapshot = $('.bid-snapshot')
   const destination = $('[data-bid-destination]')
   const reason = $('[data-bid-reason]')
   const orderCard = $('.bid-order')
@@ -213,6 +215,9 @@ export function bidPanel(root, map, { frames, swap, decisions }, teams, seek) {
       previous.disabled = second === 0
       next.disabled = second === last
       clock.textContent = time(second * TURN_TICKS).slice(0, 5)
+      snapshot.hidden = second !== last
+      if (second === last)
+        snapshot.textContent = `Last orders at ${clock.textContent}. The points below exclude deliveries in the final second.`
 
       fleetButtons.forEach((button, station) => {
         button.querySelector('small').textContent = `${frame.scores[station]} banked`

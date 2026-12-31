@@ -76,7 +76,15 @@ export async function starterView(browser, url, watch) {
     const movingFirst = '#starter/moving/carbon/0'
     await row(table, 'carbon').locator(`a[href="${movingFirst}"]`).waitFor()
 
+    const chosenFile = page.getByLabel('Choose a challenge recording', { exact: true })
+    await chosenFile.setInputFiles({
+      name: 'my-results.json',
+      mimeType: 'application/json',
+      buffer: recording,
+    })
     await button(page, 'Frozen').click()
+    await page.waitForURL('**/#starter/frozen')
+    assert.equal(await chosenFile.evaluate((input) => input.files[0]?.name), 'my-results.json')
     await filter(page).selectOption('1')
     assert.equal(await button(page, 'Frozen').getAttribute('aria-pressed'), 'true')
     assert.equal(await button(page, 'Moving').getAttribute('aria-pressed'), 'false')

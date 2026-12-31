@@ -96,7 +96,7 @@ function overview(root, data, local, kind) {
       <div class="challenge-counts" aria-live="polite"></div>
     </section>
     <div class="blood-toolbar challenge-filter"><div class="switch" role="group" aria-label="Obstacle motion">
-      ${['moving', 'frozen'].map((k) => `<button type="button" data-kind="${k}" class="${kind === k ? 'chosen' : ''}" aria-pressed="${kind === k}">${k === 'moving' ? 'Moving' : 'Frozen'}</button>`).join('')}
+      ${['moving', 'frozen'].map((k) => `<button type="button" data-kind="${k}">${k === 'moving' ? 'Moving' : 'Frozen'}</button>`).join('')}
     </div>
     <label><span class="eyebrow">Arena</span><select aria-label="Filter by arena">
       <option value="-1">All arenas</option>${data[kind].arenas.map((a, i) => `<option value="${i}">${esc(a.name)}</option>`).join('')}
@@ -104,9 +104,15 @@ function overview(root, data, local, kind) {
     <div class="challenge-results"></div>
     <div class="cup-links"><a href="#blood">Cup standings ${icon('arrow')}</a>${local ? '<a href="#starter">Starter comparison</a>' : `<a href="${source}">Starter source ${icon('arrow')}</a><a href="../blood/starter.wasm" download>Starter Wasm ${icon('download')}</a><a href="../blood/starter.json" download>Recordings ${icon('download')}</a>`}</div>`
   const selector = root.querySelector('select')
+  const modes = root.querySelectorAll('[data-kind]')
   selector.value = String(filters[name])
   function update() {
     filters[name] = Number(selector.value)
+    for (const button of modes) {
+      const selected = button.dataset.kind === kind
+      button.classList.toggle('chosen', selected)
+      button.setAttribute('aria-pressed', String(selected))
+    }
     const rows = challengeStandings(data[kind], filters[name])
     root.querySelector('.challenge-counts').innerHTML =
       `<span>Captains against ${opponent}</span>` +
@@ -119,9 +125,13 @@ function overview(root, data, local, kind) {
     root.querySelector('.challenge-results').innerHTML = comparison(rows, local, kind, filters[name])
   }
   selector.onchange = update
-  for (const button of root.querySelectorAll('[data-kind]')) {
+  for (const button of modes) {
     button.onclick = () => {
-      if (button.dataset.kind !== kind) location.hash = path(local, button.dataset.kind)
+      if (button.dataset.kind === kind) return
+      // Changing the obstacle filter must preserve focus, the selected file and an active import.
+      kind = button.dataset.kind
+      history.replaceState(history.state, '', path(local, kind))
+      update()
     }
   }
   update()

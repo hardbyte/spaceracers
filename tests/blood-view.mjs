@@ -57,6 +57,7 @@ async function ready(page, round, name) {
 async function checkFinal(page, round, teams) {
   await slider(page).press('End')
   await page.locator('#finish-mark').waitFor()
+  await page.locator('.bid-snapshot').waitFor()
   const totals = await page
     .locator('.cup-live [data-bank]')
     .evaluateAll((nodes) => nodes.map((node) => Number(node.textContent)))
@@ -248,6 +249,7 @@ export async function bloodView(browser, url, watch) {
     await ready(page, after, arenaName)
     await checkFinal(page, after, [home, away])
     await slider(page).press('Home')
+    assert.ok(await page.locator('.bid-snapshot').isHidden())
     await button(page, 'Next second').click()
     await page.locator('.vehicle[data-slot="3"]').click()
     await button(page, 'Follow').click()

@@ -23,6 +23,12 @@
   font-size: 28px;
 }
 
+.bid-snapshot {
+  margin: 0 0 14px;
+  font-size: 15px;
+  color: #c4d7ed;
+}
+
 .bid-step {
   display: grid;
   grid-template-columns: 44px 5ch 44px;
