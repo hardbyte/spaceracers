@@ -396,6 +396,27 @@
 .race-view.lesson #guide {
   top: 72%;
 }
+/* Point out the one place to hold without moving the control under a finger. */
+@media (prefers-reduced-motion: no-preference) {
+  .lesson .show-hold:not(.held) .steer-thumb::after {
+    content: '';
+    position: absolute;
+    inset: -3px;
+    border: 2px solid #ffca80;
+    border-radius: 50%;
+    animation: show-hold 1.6s ease-out 3 forwards;
+  }
+  @keyframes show-hold {
+    from {
+      opacity: 0.9;
+      transform: scale(1);
+    }
+    to {
+      opacity: 0;
+      transform: scale(1.55);
+    }
+  }
+}
 @media (max-width: 350px) {
   .drag-controls .steer-pad[data-steer='lane'] {
     width: 43vw;

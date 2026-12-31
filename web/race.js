@@ -118,6 +118,7 @@ export function startRace({ root, track, mode, racers, me, exit, restart, online
   let stars = 0
   if (lesson) {
     stage.lesson = createLesson(stage.points, track.width)
+    if (hud.pad && !profile.reduced) hud.pad.classList.add('show-hold')
     hud.note.textContent = 'First lap'
     hud.position.textContent = 0
     $('#total').textContent = '/ ' + stage.lesson.stars.length

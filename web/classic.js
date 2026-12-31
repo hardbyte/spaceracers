@@ -148,8 +148,10 @@ function mapRenderer(canvas, { geometry, skin, ship }, course, roster, me) {
       ctx.fillText(label.toUpperCase(), x, y - 5 / scale)
     }
 
-    // Original maps have small launch pads. Keep your ship readable while
-    // the grid shares a start, then label opponents as their paths diverge.
+    // Reserve the hulls and the local pilot's name before fitting rival tags.
+    // A short gap between ships can still be smaller than a name on a phone.
+    const tags = []
+    const occupied = []
     function pilot(s, slot, power) {
       const mine = slot === me
       const length = Math.max(s.radius * 3.15, (follow ? 25 : 16) / scale)
@@ -163,17 +165,9 @@ function mapRenderer(canvas, { geometry, skin, ship }, course, roster, me) {
         ctx.arc(0, 0, radius, 0, Math.PI * 2)
         ctx.lineWidth = (mine ? 2 : 1.3) / scale
         ctx.stroke()
-        const name = mine ? 'YOU' : roster[slot].name.slice(0, 14)
-        ctx.font = `800 ${clamp(w / 95, 11, 16) / scale}px "Barlow Condensed", sans-serif`
-        const labelWidth = ctx.measureText(name).width + 10 / scale
-        const left = clamp(-labelWidth / 2, -s.x, width - s.x - labelWidth)
-        const top = s.y - radius < 24 / scale ? radius + 2 / scale : -radius - 22 / scale
-        ctx.fillStyle = '#061126e6'
-        ctx.fillRect(left, top, labelWidth, 20 / scale)
-        ctx.fillStyle = color
-        ctx.textAlign = 'center'
-        ctx.textBaseline = 'middle'
-        ctx.fillText(name, left + labelWidth / 2, top + 10 / scale)
+        const guard = mine && follow ? length * 0.86 : radius
+        occupied.push({ left: s.x - guard, top: s.y - guard, right: s.x + guard, bottom: s.y + guard })
+        tags.push({ x: s.x, y: s.y, guard, color, mine, name: mine ? 'YOU' : roster[slot].name.slice(0, 14) })
         if (!mine) ctx.globalAlpha = s.finished ? 0.45 : 0.78
       }
       ctx.rotate(s.angle)
@@ -214,6 +208,28 @@ function mapRenderer(canvas, { geometry, skin, ship }, course, roster, me) {
       if (slot !== me && !r.retired && Math.hypot(r.x - s.x, r.y - s.y) * scale > 12) pilot(r, slot, 0)
     })
     pilot(s, me, power)
+    if (roster) {
+      ctx.font = `800 ${clamp(w / 95, 11, 16) / scale}px "Barlow Condensed", sans-serif`
+      ctx.textAlign = 'center'
+      ctx.textBaseline = 'middle'
+      for (const { x, y, guard, color, mine, name } of tags.reverse()) {
+        const size = ctx.measureText(name).width + 10 / scale
+        const left = clamp(x - size / 2, 0, width - size)
+        const top = y - guard < 24 / scale ? y + guard + 2 / scale : y - guard - 22 / scale
+        const right = left + size,
+          bottom = top + 20 / scale
+        if (
+          !mine &&
+          occupied.some((r) => left < r.right && right > r.left && top < r.bottom && bottom > r.top)
+        )
+          continue
+        occupied.push({ left, top, right, bottom })
+        ctx.fillStyle = '#061126e6'
+        ctx.fillRect(left, top, size, 20 / scale)
+        ctx.fillStyle = color
+        ctx.fillText(name, left + size / 2, top + 10 / scale)
+      }
+    }
     ctx.restore()
   }
 }
