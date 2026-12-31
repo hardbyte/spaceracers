@@ -1,0 +1,148 @@
+.choice-panel {
+  grid-column: 1 / -1;
+  min-width: 0;
+  padding: 18px 22px;
+  border-top: 1px solid var(--line);
+  background: #101f38;
+  overflow-wrap: anywhere;
+}
+
+.choice-head,
+.choice-plan-heading {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px 16px;
+}
+
+.choice-head h2 {
+  font-size: 28px;
+}
+
+.choice-head p,
+.choice-source,
+.choice-odds,
+.choice-orders small {
+  color: #aec2df;
+  font-size: 14px;
+}
+
+.choice-source {
+  margin: 10px 0;
+}
+
+.choice-navigation {
+  display: grid;
+  grid-template-columns: 44px minmax(0, 1fr) 44px auto;
+  align-items: center;
+  gap: 7px;
+  width: min(100%, 320px);
+}
+
+.choice-navigation button {
+  display: grid;
+  place-items: center;
+  min-height: 44px;
+  border-radius: 4px;
+  border: 1px solid #2b466c;
+  background: #0a162c;
+}
+
+.choice-navigation button:disabled {
+  opacity: 0.4;
+}
+
+.choice-navigation input {
+  width: 100%;
+  min-width: 0;
+  height: 44px;
+  margin: 0;
+  accent-color: var(--orange);
+}
+
+.choice-time {
+  color: #c4d7ed;
+  white-space: nowrap;
+}
+
+.choice-panel :is(button, input, summary):focus-visible {
+  outline: 2px solid #70eaff;
+  outline-offset: 2px;
+}
+
+.choice-current,
+.choice-list > li {
+  min-width: 0;
+  padding: 11px 12px;
+  border-radius: 4px;
+  background: #081428;
+}
+
+.choice-current {
+  border-left: 3px solid var(--orange);
+}
+
+.choice-label {
+  color: #f8b583;
+  font-size: 13px;
+  font-weight: 700;
+}
+
+.choice-plan-heading h3 {
+  font: 700 19px/1.2 var(--heading);
+}
+
+.choice-list,
+.choice-orders {
+  display: grid;
+  gap: 6px;
+  padding: 0;
+  margin: 8px 0 0;
+  list-style: none;
+}
+
+.choice-orders {
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+}
+
+.choice-orders li {
+  display: grid;
+  padding: 6px 8px;
+  border: 1px solid var(--line);
+  border-radius: 4px;
+}
+
+.choice-orders span {
+  color: #aec2df;
+  font-size: 13px;
+}
+
+.choice-orders b {
+  font-size: 14px;
+}
+
+.choice-alternatives {
+  margin-top: 6px;
+}
+
+.choice-alternatives summary {
+  min-height: 44px;
+  padding: 10px 0;
+  color: #c4d7ed;
+  cursor: pointer;
+}
+
+.choice-list {
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 270px), 1fr));
+  margin-top: 0;
+}
+
+@media (max-width: 560px) {
+  .choice-panel {
+    padding: 14px 12px;
+  }
+  .choice-orders li {
+    padding-inline: 5px;
+  }
+}

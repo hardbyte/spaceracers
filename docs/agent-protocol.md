@@ -113,6 +113,39 @@ The runner stops on invalid output or a timeout without retrying model calls. Va
 
 Open the JSON file in the [Salvage lab](https://hardbyte.github.io/spaceracers/league/#arena-lab). The viewer verifies every target and boost choice against the recorded route queues, replays every delivery and checks final scores. Radio calls are displayed as text. A local recording does not establish the identity of its authors. The checked-in [Sol vs Terra match](../web/arena/command.json) was run separately from the Cup and has no effect on it. Tests replay the twelve stored responses without CLI logins.
 
-### Circuit season recording
+## Decisions API
+
+The [Fleet choices demo](https://hardbyte.github.io/spaceracers/league/#choices) runs entirely on your device after the assets have loaded. Select a Cup opponent and a stock or saved arena. The reference pilot always picks the nearby plan. Use **Fleet choices** below the replay to compare all three ships’ orders, step between decisions and expand the alternatives.
+
+For a local experiment, use Node 24 or newer and build the Wasm engine first. Preview the maximum request count or create the same reference recording without a provider account.
+
+```sh
+npm run decisions -- --opponent astra --map 1
+npm run decisions -- --opponent astra --map 1 --offline --output output/nearby.json
+```
+
+### Live selection
+
+The local runner supports [OpenAI Decisions](https://developers.openai.com/api/docs/guides/decisions) with `gpt-6-luna`. Set `OPENAI_API_KEY` in the runner’s environment using your own API project. Keep the key out of recordings, browser code and version control. [API billing is separate from ChatGPT subscriptions.](https://help.openai.com/en/articles/9039756-managing-billing-for-chatgpt-and-the-api-platform)
+
+**The next command can spend API credits.** Specify a new recording filename and a cap on requests. This cap applies to one invocation. The API charges for tokens, so the request cap does not set a dollar limit.
+
+```sh
+npm run decisions -- --opponent astra --map 1 --max-calls 180 --output output/luna.json
+```
+
+- Pick `astra`, `sol` or `terra` for the opponent. Substitute `--map-file arena.json` for a numbered arena to play an editor export. The rival uses its checked-in controller. Only one side calls the API.
+- Both fleets observe the same pre-move state. Each second the [navigator](../web/arena/choices.js) proposes up to four complete plans. It favours nearby, valuable or contested signals, or continuing an existing approach. Loaded ships go home. The navigator removes duplicate sets of orders.
+- A single remaining plan runs automatically. Otherwise the [runner](../scripts/decisions-api.mjs) sends one `choice` question containing all remaining plans to `POST /v1/decisions`. The input contains public numeric arena geometry, obstacle motion, the clock, both fleets and scores. The map title stays in your recording, outside the API request. The simulation pauses during each request and swaps starting stations for round two.
+- Two 90-second rounds have 180 opportunities to call the API. A 60-second custom map has 120. The actual request count depends on the orders and encounters. The runner stops at the specified budget, on an invalid answer, on a refusal, on an HTTP error or after a 30-second request timeout. It has no automatic retries.
+- Saved, validated responses live beside the output in `.turns/`. To continue, repeat the command with `--resume` and a new `--max-calls` allowance. The runner checks the match configuration and the exact input and options for each saved turn. A call interrupted before its response was saved may still have incurred a charge. Use one runner for a given output path.
+
+### Inspect a recording
+
+Import the file in [Race lab](https://hardbyte.github.io/spaceracers/league/#arena-lab). The Decisions runner extends each round of the version 1 Salvage recording with a `selector` field. It identifies the model or offline pilot and records the selected plan once per second for the first team. The viewer derives all candidate plans from the replayed state and checks that the recorded choice matches the three orders. Model calls include option probabilities, choice confidence, elapsed request time and input token usage. Single-plan turns and offline pilots have no inferred probabilities. These probabilities describe the model’s preference among plans. They do not estimate who will win.
+
+Evaluate this as a choice among proposals. A poor proposal set can constrain even a strong selector. Start with the offline reference against the same captain on both stations, then compare total banked points, usage and latency. Imported records are local data and cannot prove which service produced them. The public Cup standings exclude these trials.
+
+## Circuit season recording
 
 The version 2 [season file](../web/league/results.json) stores the policies, original circuits and paired heats. Each heat sets the lap count to one. Each decision contains six `[pace, lane, boost]` tuples in team order, then ship index order. The boost flag is 0 or 1. The first decision applies at tick 0, subsequent decisions at 15-tick intervals. There is no new order after the final tick. Run `npm run season:check` to compare every order and finish against a new simulation.

@@ -299,7 +299,7 @@ function route() {
   const { route: hash, moment } = readMomentHash(location.hash)
   const [page, a, b, h] = hash.slice(1).split('/')
   const circuit = ['season', 'team', 'race', 'lab', 'practice'].includes(page)
-  const labPage = ['lab', 'practice', 'arena-lab', 'scrimmage'].includes(page)
+  const labPage = ['lab', 'practice', 'arena-lab', 'scrimmage', 'choices'].includes(page)
   const section =
     page === 'format' ? 'format' : labPage ? (circuit ? 'lab' : 'arena-lab') : circuit ? 'season' : 'cup'
   document.getElementById('lab-link').href = circuit ? '#lab' : '#arena-lab'

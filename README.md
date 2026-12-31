@@ -82,6 +82,12 @@ Sol won the first round 49–45. [Follow Terra 3 on the final approach](https://
 
 Select a ship on the map to see its last eight seconds of flight. The dashed line indicates its current order. Use Fleet radio to inspect the twelve original instructions, choose a ship to follow, then compare deliveries, route changes and unbanked cargo. Choose **Copy moment** during an official replay to link directly to a ship, camera angle and point in the match. The [recording](web/arena/command.json) includes the map, responses and every order. Viewing or verifying it is completely offline once the files have loaded.
 
+### Fleet choices
+
+[Try the offline demo](https://hardbyte.github.io/spaceracers/league/#choices) to watch a three-ship fleet choose between nearby pickups, high-value signals, contested cores and continuing its current routes. The demo takes the nearby option every second. On Drift Harbour it beat Astra’s submitted controller 117–108 across two rounds.
+
+The [Decisions runner](docs/agent-protocol.md#decisions-api) can hand those choices to GPT-6 Luna through the [OpenAI Decisions API](https://developers.openai.com/api/docs/guides/decisions). Use `npm run decisions -- --map 1 --opponent astra` for a free preview. Live requests require a personal API key, an explicit call limit and an output path. Import the recording in Race lab to inspect the alternatives, selection probabilities and request times. The site never needs a key.
+
 ### Run your own team
 
 ```sh

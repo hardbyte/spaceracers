@@ -377,6 +377,79 @@ async function motionComparison(page, small, leagueURL, data) {
   )
 }
 
+async function fleetChoices(page, small, leagueURL) {
+  await small.goto(new URL('#choices', leagueURL).href)
+  await small.getByRole('heading', { name: 'Fleet choices', exact: true }).waitFor()
+  await noOverflow(small, 'Fleet choices setup at 320px')
+  await button(small, 'Run offline demo').click()
+  await ready(small)
+  const panel = small.locator('.choice-panel')
+  await panel.waitFor()
+  await pause(small)
+  await panel.locator('input').press('Home')
+  assert.match(await panel.locator('[data-choice-source]').innerText(), /Offline reference pilot/)
+  assert.equal(await panel.locator('.choice-odds').count(), 0)
+  await panel.locator('summary').click()
+  assert.equal(await panel.locator('.choice-current li').count(), 3)
+  assert.ok((await panel.locator('.choice-list > li').count()) > 0)
+  await button(panel, 'Next decision').click()
+  assert.equal(await small.locator('.transport input').inputValue(), '60')
+  assert.equal(await panel.locator('[data-choice-time]').innerText(), '00:01')
+  await noOverflow(small, 'Inspecting alternative fleet plans at 320px')
+
+  // Build an ephemeral example with an injected, deterministic choice callback.
+  // The browser only opens the recording. No provider request or key is involved.
+  const { initEngine } = await import('../scripts/duel.mjs')
+  await initEngine()
+  const { selectorMatch } = await import('../web/arena/selector-match.js')
+  const { captains } = await import('../web/arena/captains.js')
+  const { arenas } = await import('../web/arena/maps.js')
+  const sample = await selectorMatch(arenas[0], captains[0], async (_state, options) => ({
+    source: 'api',
+    choice: options[0].value,
+    confidence: 0.81,
+    inputTokens: 1248,
+    latencyMs: 67,
+    probabilities: options.map(({ value }, i) => ({
+      value,
+      probability: i === 0 ? 0.75 : 0.25 / (options.length - 1),
+    })),
+  }))
+  sample.teams[0] = 'QA fixture'
+  await page.goto(new URL('#arena-lab', leagueURL).href)
+  await page.locator('#load-field input').setInputFiles({
+    name: 'choices-fixture.json',
+    mimeType: 'application/json',
+    buffer: Buffer.from(JSON.stringify(sample)),
+  })
+  await button(page, 'Load recording').click()
+  await ready(page)
+  for (const round of sample.rounds) {
+    if (round.swap) {
+      await page.locator('.race-picker .heat-links a').nth(1).click()
+      await ready(page)
+    }
+    await pause(page)
+    const decision = page.locator('.choice-panel')
+    await decision.locator('input').press('Home')
+    assert.match(await decision.locator('[data-choice-source]').innerText(), /GPT-6 Luna.*81%.*67 ms/)
+    assert.match(await decision.locator('.choice-current .choice-odds').innerText(), /75%/)
+    assert.deepEqual(
+      await decision
+        .locator('.choice-current li')
+        .evaluateAll((rows) => rows.map((row) => Number(row.dataset.choiceSlot))),
+      [0, 2, 4].map((n) => n + round.swap),
+    )
+    await decision.locator('input').press('End')
+    assert.match(await decision.locator('[data-choice-source]').innerText(), /One distinct plan/)
+    assert.equal(await decision.locator('.choice-odds').count(), 0)
+    await finalScores(page, round)
+  }
+  console.log(
+    '✓ Offline fleet practice, keyboard decisions, alternatives and a locally generated selection fixture on both stations.',
+  )
+}
+
 export async function cup(browser, url) {
   const context = await browser.newContext({
     viewport: { width: 1440, height: 1000 },
@@ -591,6 +664,7 @@ export async function cup(browser, url) {
       await commandExhibition(small, leagueURL, { narrow: true })
     }
     await motionComparison(page, small, leagueURL, data)
+    await fleetChoices(page, small, leagueURL)
     assert.deepEqual(errors, [], 'Browser errors while watching or practicing Salvage Cup')
     console.log(
       '✓ Cup standings, replays, deliveries, captains and recording imports fit narrow mobile layouts.',

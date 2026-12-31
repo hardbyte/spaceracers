@@ -94,7 +94,7 @@ export function cup(root, data, exhibition) {
       <h2>Models at the helm</h2><p>In the Cup, programs written by the models fly the ships. Here, Sol and Terra took command themselves. Follow their radio calls and see the routes they chose as the score changed.</p></div>
       <a href="#command/0" class="btn">${icon('play')} Watch Sol vs Terra</a>
     </section>
-    <section class="cup-links"><a href="#motion">Moving vs frozen ${icon('arrow')}</a><a href="#arena-lab">Try a matchup ${icon('arrow')}</a><a href="../#salvage">Pilot a ship ${icon('arrow')}</a><a href="#season">See circuit standings ${icon('arrow')}</a><a href="#format">How scoring works ${icon('arrow')}</a></section>`
+    <section class="cup-links"><a href="#motion">Moving vs frozen ${icon('arrow')}</a><a href="#choices">Fleet choices ${icon('arrow')}</a><a href="#arena-lab">Try a matchup ${icon('arrow')}</a><a href="../#salvage">Pilot a ship ${icon('arrow')}</a><a href="#season">See circuit standings ${icon('arrow')}</a><a href="#format">How scoring works ${icon('arrow')}</a></section>`
   }
   function captain(id) {
     const c = table.find((t) => t.id === id)
@@ -138,7 +138,7 @@ export function cup(root, data, exhibition) {
     const teams = direct ? commanders : local ? match.crews : match.teams.map(find)
     const href = (i) => (direct ? '#command/' + i : local ? '#scrimmage/' + i : link(match, i))
     const score = [0, 1].map((i) => sum(match.rounds, i))
-    root.innerHTML = `<a class="back-link" href="${local ? '#arena-lab' : '#cup'}">${icon('back')} ${local ? 'Race lab' : 'Salvage Cup'}</a>
+    root.innerHTML = `<a class="back-link" href="${local ? (match.demo ? '#choices' : '#arena-lab') : '#cup'}">${icon('back')} ${local ? (match.demo ? 'Fleet choices' : 'Race lab') : 'Salvage Cup'}</a>
       <div class="series">
       ${teams
         .map(
@@ -188,11 +188,53 @@ export function cup(root, data, exhibition) {
       }`
     return arenaPlayer($('#replay'), map, round, teams, local ? undefined : { share: href(index), moment })
   }
+  function choiceLab() {
+    const maps = [...arenas, ...loadArenas()]
+    root.innerHTML = `<section class="copy-page">
+    <a class="back-link" href="#arena-lab">${icon('back')} Race lab</a>
+    <div class="kicker">Practice · Three ships</div>
+    <h1>Fleet choices</h1>
+    <p class="lead">What should the whole fleet do next? Every second, the navigator suggests up to four plans. Compare where each plan sends the three ships and when it allows them to boost.</p>
+    <form class="board stack" id="choice-lab">
+      <h2>Try it offline</h2>
+      <p>The reference pilot always takes the nearby plan. It runs in your browser with no model calls. Open the alternatives below the replay to inspect the other routes.</p>
+      <label class="field"><span class="eyebrow">Opponent</span>
+      <select name="opponent">${captains.map((c) => `<option value="${c.id}">${esc(c.label)} · ${esc(c.name)}</option>`).join('')}</select></label>
+      <label class="field"><span class="eyebrow">Arena</span>
+      <select name="arena">${maps.map((m, i) => `<option value="${i}">${esc(m.name)}${i >= arenas.length ? ' · Custom' : ''}</option>`).join('')}</select></label>
+      <button class="btn primary">Run offline demo ${icon('double')}</button>
+    </form>
+    <h2>Let Luna choose</h2>
+    <p>Preview the call limit with <code>npm run decisions</code> in a local checkout. A live match uses a personal OpenAI API key on your computer. When there is only one distinct plan, the pilot takes it automatically.</p>
+    <p>Open the JSON in <a href="#arena-lab">Race lab</a> to see the choice probabilities, confidence and latency for each request. The probabilities describe which plan Luna favoured. They do not predict the winner.</p>
+    <a class="btn" href="https://github.com/hardbyte/spaceracers/blob/astra-redo/docs/agent-protocol.md#decisions-api" target="_blank" rel="noopener">Runner guide ${icon('arrow')}</a>
+    </section>`
+    $('#choice-lab').onsubmit = (e) =>
+      runLab(
+        e,
+        (fields) => {
+          const id = fields.opponent.value
+          return {
+            task: 'arenaChoices',
+            input: { map: maps[Number(fields.arena.value)], id },
+            context: find(id),
+          }
+        },
+        (result, rival) => {
+          practice = {
+            ...result,
+            demo: true,
+            crews: [{ label: 'Nearby', name: 'Offline reference', hull: 3, color: '#e4a6ff' }, rival],
+          }
+          location.hash = 'scrimmage/0'
+        },
+      )
+  }
   function lab() {
     const maps = [...arenas, ...loadArenas()]
     root.innerHTML = `<section class="copy-page">
       <div class="kicker">Practice</div><h1>Race lab</h1>
-      <div class="heat-links lab-tabs"><a href="#arena-lab" class="chosen">Salvage</a><a href="#lab">Circuits</a></div>
+      <div class="heat-links lab-tabs"><a href="#arena-lab" class="chosen">Salvage</a><a href="#lab">Circuits</a><a href="#choices">Fleet choices</a></div>
       <p class="lead">Pick two captains and an arena. Play both sides of the same map, including any you built in the <a href="../#salvage">game</a>.</p>
       <form id="field-duel" class="board stack">
         <h2>Play a series</h2>
@@ -210,7 +252,7 @@ export function cup(root, data, exhibition) {
       </form>
       <form id="load-field" class="board stack">
         <h2>Watch a saved series</h2>
-        <p>Write a captain using the <a href="../arena/challenge.txt">Salvage prompt</a> and run a local duel. Open its JSON recording here. Recordings from <code>scripts/command.mjs</code> also include each model’s fleet orders. Files stay in this tab.</p>
+        <p>Write a captain using the <a href="../arena/challenge.txt">Salvage prompt</a> and run a local duel. Open its JSON recording here. Recordings from <code>scripts/command.mjs</code> also include each model’s fleet orders. Load a <a href="#choices">Decisions recording</a> to inspect the alternatives. Files stay in this tab.</p>
         <code>node scripts/salvage.mjs --map 1 --output duel.json examples/salvage-coach.mjs astra</code>
         <label class="field">Choose a Salvage recording<input type="file" accept=".json,application/json" required></label>
         <button class="btn">Load recording ${icon('upload')}</button>
@@ -255,6 +297,7 @@ export function cup(root, data, exhibition) {
         false,
         moment,
       )
+    if (page === 'choices') return choiceLab()
     if (page === 'captain') return captain(a)
     if (page === 'scrimmage' && practice) return matchPage(practice, +a, true)
     if (page === 'arena-lab' || page === 'scrimmage') return lab()

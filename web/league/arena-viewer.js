@@ -3,6 +3,7 @@ import { angleDelta, clamp } from '../graphics.js'
 import { shipArt } from '../ships.js'
 import { escapeHTML as esc, icon, time } from '../ui.js'
 import { turningPoint } from './breakdown.js'
+import { choicePanel } from './choice-panel.js'
 import { radioLog } from './radio.js'
 import { bindMomentCopy, momentButton, momentFallback, validateMoment } from './moment.js'
 
@@ -129,6 +130,7 @@ export function arenaPlayer(root, map, round, teams, { share, moment } = {}) {
     </div>
     <div class="reason"><span class="eyebrow">Orders</span><span id="decision"></span></div>
     ${round.briefings ? '<section aria-label="Captain instructions" class="radio"></section>' : ''}
+    ${round.selector ? '<section class="choice-panel" aria-label="Fleet choices"></section>' : ''}
     <section class="trace">
       <div class="trace-head"><span class="eyebrow">Banked points</span>
         <div>${teams.map((t) => `<b style="color:${t.color}">${esc(t.label)}</b>`).join('')}</div>
@@ -155,7 +157,7 @@ export function arenaPlayer(root, map, round, teams, { share, moment } = {}) {
     slider = $('.transport input'),
     trace = $('.trace input'),
     needle = $('.needle')
-  const cells = Array.from(root.querySelectorAll('[data-slot]'))
+  const cells = Array.from(root.querySelectorAll('.vehicle[data-slot]'))
   let currentShips
   let tick = start?.tick ?? 0,
     slot = start?.ship ?? swap,
@@ -166,6 +168,12 @@ export function arenaPlayer(root, map, round, teams, { share, moment } = {}) {
     raf,
     prior = -1,
     closed = false
+  const choices =
+    round.selector &&
+    choicePanel($('.choice-panel'), round, teams, (at) => {
+      playing = false
+      seek(at)
+    })
   const radio =
     round.briefings &&
     radioLog(
@@ -218,6 +226,7 @@ export function arenaPlayer(root, map, round, teams, { share, moment } = {}) {
     if (index !== prior) {
       prior = index
       radio?.(tick)
+      choices?.(tick)
       for (const side of [0, 1]) $('[data-bank="' + side + '"]').textContent = frame.scores[side]
       for (const row of cells) {
         const i = +row.dataset.slot

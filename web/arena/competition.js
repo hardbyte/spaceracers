@@ -1,4 +1,5 @@
 import { ArenaSimulation, validateArena } from '../pkg/engine.js'
+import { verifySelector } from './selector.js'
 import { checkCommands } from './command.js'
 
 export function validateFleet(orders, map) {
@@ -112,6 +113,7 @@ export function replayRound(map, record, swap) {
       throw new Error('The score doesn’t match the replay.')
     const replay = { ...record, frames }
     checkCommands(round.map, replay)
+    verifySelector(round.map, replay)
     return replay
   } finally {
     round.free()
@@ -132,6 +134,8 @@ export function replaySalvage(text) {
     data.rounds.length !== 2
   )
     throw new Error('Invalid Salvage recording.')
+  if (data.rounds[0]?.selector?.model !== data.rounds[1]?.selector?.model)
+    throw Error('The selector must be the same in both rounds.')
   const map = JSON.parse(validateArena(JSON.stringify(data.map)))
   return { teams: data.teams, map, rounds: data.rounds.map((r, i) => replayRound(map, r, i)) }
 }
