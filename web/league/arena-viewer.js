@@ -24,6 +24,21 @@ function tween(a, b, t) {
   return { ...a, tick: mix(a.tick, b.tick), ships, walls }
 }
 
+export function sampleArena({ frames, decisions }, tick) {
+  const index = Math.floor(tick / 6),
+    frame = frames[index],
+    next = frames[index + 1] || frame
+  const turn = Math.min(decisions.length - 1, Math.floor(tick / 60)),
+    orders = decisions[turn]
+  const sceneState = tween(frame, next, (tick - frame.tick) / 6)
+  // At a turn boundary the recorded target in the snapshot is the last
+  // order, while the guidance line should show the newly issued order.
+  sceneState.ships.forEach((s, i) => {
+    s.target = orders[i % 2][i >> 1].target
+  })
+  return { index, frame, turn, orders, sceneState }
+}
+
 function deliveries(frames) {
   const events = []
   for (const [i, f] of frames.entries()) {
@@ -58,17 +73,21 @@ function scoreLines(round, colors) {
   </div>`
 }
 
-export function arenaPlayer(root, map, round, teams, { share, moment } = {}) {
-  const { frames, decisions, swap } = round
-  const limit = frames.at(-1).tick
-  const colors = [teams[swap].color, teams[1 - swap].color]
-  const ships = frames[0].ships.map((_, slot) => {
+export function replayShips(teams, swap) {
+  return Array.from({ length: 6 }, (_, slot) => {
     const captain = teams[(slot + swap) % 2]
     return {
       name: captain.label.split(' ')[0] + ' ' + ((slot >> 1) + 1),
       skin: { hull: captain.hull, color: captain.color, accent: '#fff3df', pattern: slot >> 1 },
     }
   })
+}
+
+export function arenaPlayer(root, map, round, teams, { share, moment } = {}) {
+  const { frames, swap } = round
+  const limit = frames.at(-1).tick
+  const colors = [teams[swap].color, teams[1 - swap].color]
+  const ships = replayShips(teams, swap)
   const start = validateMoment(share, moment, limit, ships.length)
   const events = deliveries(frames)
   const highlight = turningPoint(frames)
@@ -186,18 +205,8 @@ export function arenaPlayer(root, map, round, teams, { share, moment } = {}) {
       }
     }
     last = now
-    const index = Math.floor(tick / 6),
-      frame = frames[index],
-      next = frames[index + 1] || frame
-    const turn = Math.min(decisions.length - 1, Math.floor(tick / 60)),
-      orders = decisions[turn]
+    const { index, frame, turn, orders, sceneState } = sampleArena(round, tick)
     const order = orders[slot % 2][slot >> 1]
-    const sceneState = tween(frame, next, (tick - frame.tick) / 6)
-    // At a turn boundary the recorded target in the snapshot is the last
-    // order, while the guidance line should show the newly issued order.
-    sceneState.ships.forEach((s, i) => {
-      s.target = orders[i % 2][i >> 1].target
-    })
     // Rebuild history from the replay so scrubbing and shared links give
     // the same flight path as uninterrupted playback.
     currentShips = sceneState.ships

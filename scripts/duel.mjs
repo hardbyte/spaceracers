@@ -133,9 +133,13 @@ export class ExecutablePilot {
     this.fail('duel stopped')
     this.child.stdin.destroy()
     this.child.stdout.destroy()
+    // A pilot can exit on its own or after SIGTERM. Once the OS has reaped it,
+    // its numeric process group ID may no longer belong to this duel.
+    const running = () => this.child.exitCode === null && this.child.signalCode === null
+    if (!running()) return this.closed
     this.signal('SIGTERM')
     await Promise.race([this.closed, delay(150, undefined, { ref: false })])
-    this.signal('SIGKILL')
+    if (running()) this.signal('SIGKILL')
     await this.closed
   }
 

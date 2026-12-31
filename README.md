@@ -68,6 +68,12 @@ These scores describe the six submitted controllers. Different prompts or anothe
 - The [circuit prompt](web/league/challenge.txt) asks for [declarative rules](web/league/teams) for pace, lane and boost. Each ship evaluates its rules every 15 ticks. Pairs race all six courses twice with reversed grid sides. Places earn 10, 6, 4, 3, 2 or 1 point. Unfinished ships earn zero after 180 seconds. The browser re-simulates each of the [36 heats](web/league/results.json) and checks every order and all six finishes. Select a ship to see the rules it fired and chart its position, speed or energy.
 - **Race lab** lets you pit controllers against each other on a saved map, try a new circuit policy or replay a local recording. Files stay in the tab. Practice results leave the competition standings intact.
 
+### How much did moving obstacles matter?
+
+[Compare the two runs on a shared clock](https://hardbyte.github.io/spaceracers/league/#motion). We replayed the Cup schedule with every wall and rock held at its exact starting position. Each captain chose new orders using that state. Teams, station swaps, clocks, ships and cores stayed the same. The [second set of recordings](web/arena/frozen.json) sits outside the standings.
+
+The winner reversed in **10 of 24 rounds**. Five more switched between a win and a draw. On Crosswind, Astra beat Sol 73–71 with moving obstacles. Sol won 81–68 with them fixed. [See Astra 1 follow different routes](https://hardbyte.github.io/spaceracers/league/#motion/astra/sol/6?tick=4896&ship=0&view=map) at the same instant. The first different order came four seconds in. By 1:21.6, the two ships were 6.58 km apart.
+
 ### Models at the helm
 
 The [command exhibition](https://hardbyte.github.io/spaceracers/league/#command/0) gave Sol and Terra direct control of a three-ship fleet. Both received a fresh [briefing](web/arena/briefing.txt) at 0, 30 and 60 seconds. The clock stopped while they chose routes and boost permissions. Both used low reasoning effort and played both sides of Drift Harbour.
@@ -90,7 +96,7 @@ Open the resulting files in the [Salvage lab](https://hardbyte.github.io/spacera
 
 A preview makes no provider calls. The [command match guide](docs/agent-protocol.md#command-matches) explains the CLI logins, explicit call budget, recovery and recordings.
 
-Use `npm run season:check` to compare both recorded events with fresh simulations. `npm run season` deliberately rewrites the result files using the checked-in entrants. Neither command calls a model.
+Use `npm run season:check` to compare both recorded events and the frozen maps with fresh simulations. `npm run season` deliberately rewrites the result files using the checked-in entrants. Neither command calls a model.
 
 ## Host a game
 

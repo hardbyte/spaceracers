@@ -63,6 +63,22 @@ test('passes arguments as literals, strips credentials, and accepts split JSON l
   assert.deepEqual(await pilot.order({ team: 1, tick: 15 }, performance.now() + 1200), orders)
 })
 
+test('stopping a pilot never signals its process group after exit', async (t) => {
+  const exited = await pilotFixture(t, 'process.exit(0)')
+  const calls = t.mock.method(exited, 'signal', () => {})
+  await exited.closed
+  await exited.stop()
+  assert.equal(calls.mock.callCount(), 0)
+
+  const running = await pilotFixture(t, 'process.stdin.resume()')
+  const signals = t.mock.method(running, 'signal')
+  await running.stop()
+  assert.deepEqual(
+    signals.mock.calls.map((call) => call.arguments[0]),
+    ['SIGTERM'],
+  )
+})
+
 test('rejects malformed or oversized output and times out stalled pilots', async (t) => {
   const malformed = await pilotFixture(t, readOnce(`process.stdout.write(${JSON.stringify('{}\n')});`))
   await assert.rejects(malformed.order({}, performance.now() + 1200), /three ship orders/)

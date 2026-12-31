@@ -38,44 +38,72 @@ class GameAudio {
 
   create() {
     const AudioContext = globalThis.AudioContext || globalThis.webkitAudioContext
-    if (!AudioContext) return
-    const c = (this.ctx = new AudioContext({ latencyHint: 'interactive' }))
-    this.master = c.createGain()
-    this.master.gain.value = 0
-    const limiter = c.createDynamicsCompressor()
-    limiter.threshold.value = -12
-    limiter.knee.value = 12
-    limiter.ratio.value = 5
-    limiter.attack.value = 0.004
-    limiter.release.value = 0.18
-    this.musicBus = c.createGain()
-    this.sfxBus = c.createGain()
-    this.musicBus.connect(limiter)
-    this.sfxBus.connect(limiter)
-    limiter.connect(this.master)
-    this.master.connect(c.destination)
+    if (!AudioContext || this.ctx) return
+    let c
+    try {
+      c = new AudioContext({ latencyHint: 'interactive' })
+      if (!Number.isFinite(c.sampleRate) || c.sampleRate <= 0) throw new Error('Audio device unavailable')
+      const master = c.createGain()
+      master.gain.value = 0
+      const limiter = c.createDynamicsCompressor()
+      limiter.threshold.value = -12
+      limiter.knee.value = 12
+      limiter.ratio.value = 5
+      limiter.attack.value = 0.004
+      limiter.release.value = 0.18
+      const musicBus = c.createGain()
+      const sfxBus = c.createGain()
+      musicBus.connect(limiter)
+      sfxBus.connect(limiter)
+      limiter.connect(master)
+      master.connect(c.destination)
 
-    this.noise = c.createBuffer(1, c.sampleRate * 2, c.sampleRate)
-    const data = this.noise.getChannelData(0)
-    for (let i = 0; i < data.length; i++) data[i] = Math.random() * 2 - 1
+      const noise = c.createBuffer(1, c.sampleRate * 2, c.sampleRate)
+      const data = noise.getChannelData(0)
+      for (let i = 0; i < data.length; i++) data[i] = Math.random() * 2 - 1
 
-    // A quiet stereo echo adds depth without masking the steering cues.
-    this.echo = c.createDelay(1)
-    this.echo.delayTime.value = (3 * 60) / 126 / 4
-    const feedback = c.createGain()
-    feedback.gain.value = 0.29
-    const echoFilter = c.createBiquadFilter()
-    echoFilter.type = 'lowpass'
-    echoFilter.frequency.value = 3100
-    const echoLevel = c.createGain()
-    echoLevel.gain.value = 0.24
-    this.echo.connect(echoFilter)
-    echoFilter.connect(feedback)
-    feedback.connect(this.echo)
-    echoFilter.connect(echoLevel)
-    echoLevel.connect(this.musicBus)
-    this.createEngine()
-    this.next = c.currentTime + 0.07
+      // A quiet stereo echo adds depth without masking the steering cues.
+      const echo = c.createDelay(1)
+      echo.delayTime.value = (3 * 60) / 126 / 4
+      const feedback = c.createGain()
+      feedback.gain.value = 0.29
+      const echoFilter = c.createBiquadFilter()
+      echoFilter.type = 'lowpass'
+      echoFilter.frequency.value = 3100
+      const echoLevel = c.createGain()
+      echoLevel.gain.value = 0.24
+      echo.connect(echoFilter)
+      echoFilter.connect(feedback)
+      feedback.connect(echo)
+      echoFilter.connect(echoLevel)
+      echoLevel.connect(musicBus)
+      const engine = this.createEngine(c, sfxBus, noise)
+      const now = c.currentTime
+      if (c.state === 'closed') throw new Error('Audio device closed')
+      // Commit only a complete graph. Failed device/node creation can be retried
+      // on the next gesture without exposing a half-initialized context to scenes.
+      Object.assign(this, {
+        ctx: c,
+        master,
+        musicBus,
+        sfxBus,
+        noise,
+        echo,
+        ...engine,
+        next: Number.isFinite(now) && now >= 0 ? now + 0.07 : null,
+      })
+    } catch {
+      try {
+        c?.close()?.catch(() => {})
+      } catch {
+        /* The unavailable audio device may also reject closing. */
+      }
+    }
+  }
+
+  time() {
+    const t = this.ctx?.currentTime
+    return this.ctx?.state !== 'closed' && Number.isFinite(t) && t >= 0 ? t : null
   }
 
   configure(values = {}) {
@@ -86,8 +114,8 @@ class GameAudio {
   }
 
   levels() {
-    if (!this.ctx) return
-    const t = this.ctx.currentTime
+    const t = this.time()
+    if (t === null) return
     this.master.gain.setTargetAtTime(this.settings.muted || this.hidden ? 0 : 0.72, t, 0.03)
     const sceneLevel = { menu: 0.72, race: 1, pause: 0.16, results: 0.8 }[this.currentScene] ?? 0.7
     this.musicBus.gain.setTargetAtTime(this.settings.music * sceneLevel * 0.7, t, 0.3)
@@ -103,19 +131,28 @@ class GameAudio {
       // Put each new grid start on a fresh musical downbeat.
       this.stopVoices('music')
       this.step = 0
-      this.next = this.ctx.currentTime + 0.08
+      const t = this.time()
+      this.next = t === null ? null : t + 0.08
     }
     this.levels()
   }
 
   startClock() {
     if (this.timer || !this.ctx || this.hidden) return
-    if (this.next < this.ctx.currentTime) this.next = this.ctx.currentTime + 0.06
     this.timer = setInterval(() => {
       if (this.ctx.state !== 'running' || this.hidden) return
+      const now = this.time()
+      if (now === null) {
+        this.next = null
+        this.master.gain.value = 0
+        return
+      }
       // Recover from a blocked main thread without playing a backlog of notes.
-      if (this.next < this.ctx.currentTime - 0.1) this.next = this.ctx.currentTime + 0.04
-      while (this.next < this.ctx.currentTime + 0.14) {
+      if (!Number.isFinite(this.next) || this.next < now - 0.1) {
+        this.next = now + 0.04
+        this.levels()
+      }
+      while (this.next < now + 0.14) {
         this.score(this.step++, this.next)
         this.next += 60 / 126 / 4
       }
@@ -158,7 +195,7 @@ class GameAudio {
   }
 
   tone(note, time, duration, volume, options = {}) {
-    if (!this.ctx || this.voices.size > 160) return
+    if (this.time() === null || !Number.isFinite(time) || time < 0 || this.voices.size > 160) return
     const c = this.ctx
     const osc = c.createOscillator()
     osc.type = options.type || 'sine'
@@ -194,7 +231,7 @@ class GameAudio {
   }
 
   hiss(time, duration, volume, cutoff = 6000, options = {}) {
-    if (!this.ctx || this.voices.size > 160) return
+    if (this.time() === null || !Number.isFinite(time) || time < 0 || this.voices.size > 160) return
     const c = this.ctx
     const source = c.createBufferSource()
     source.buffer = this.noise
@@ -332,39 +369,39 @@ class GameAudio {
     if (phrase % 4 === 0 && s === 0) this.hiss(time, 0.8, 0.075, 8500, music)
   }
 
-  createEngine() {
-    const c = this.ctx
-    this.engine = c.createGain()
-    this.engine.gain.value = 0
-    this.engine.connect(this.sfxBus)
-    this.engineFilter = c.createBiquadFilter()
-    this.engineFilter.type = 'lowpass'
-    this.engineFilter.Q.value = 1.1
-    this.engineFilter.connect(this.engine)
-    this.engineOscillators = [0, 0.13, 0.5].map((offset, i) => {
+  createEngine(c, sfxBus, noise) {
+    const engine = c.createGain()
+    engine.gain.value = 0
+    engine.connect(sfxBus)
+    const engineFilter = c.createBiquadFilter()
+    engineFilter.type = 'lowpass'
+    engineFilter.Q.value = 1.1
+    engineFilter.connect(engine)
+    const engineOscillators = [0, 0.13, 0.5].map((offset, i) => {
       const osc = c.createOscillator()
       osc.type = i === 2 ? 'sine' : 'sawtooth'
       osc.frequency.value = 50 * (1 + offset)
       const gain = c.createGain()
       gain.gain.value = i === 2 ? 0.2 : 0.12
       osc.connect(gain)
-      gain.connect(this.engineFilter)
+      gain.connect(engineFilter)
       osc.start()
       return osc
     })
-    this.wind = c.createBufferSource()
-    this.wind.buffer = this.noise
-    this.wind.loop = true
-    this.windFilter = c.createBiquadFilter()
-    this.windFilter.type = 'bandpass'
-    this.windFilter.frequency.value = 1600
-    this.windFilter.Q.value = 0.4
-    this.windGain = c.createGain()
-    this.windGain.gain.value = 0
-    this.wind.connect(this.windFilter)
-    this.windFilter.connect(this.windGain)
-    this.windGain.connect(this.sfxBus)
-    this.wind.start()
+    const wind = c.createBufferSource()
+    wind.buffer = noise
+    wind.loop = true
+    const windFilter = c.createBiquadFilter()
+    windFilter.type = 'bandpass'
+    windFilter.frequency.value = 1600
+    windFilter.Q.value = 0.4
+    const windGain = c.createGain()
+    windGain.gain.value = 0
+    wind.connect(windFilter)
+    windFilter.connect(windGain)
+    windGain.connect(sfxBus)
+    wind.start()
+    return { engine, engineFilter, engineOscillators, wind, windFilter, windGain }
   }
 
   drive(speed, throttle, boosting) {
@@ -377,7 +414,8 @@ class GameAudio {
   updateEngine() {
     if (!this.ctx || !this.engine) return
     const { speed, throttle, boosting } = this.driving
-    const t = this.ctx.currentTime
+    const t = this.time()
+    if (t === null) return
     const active = this.currentScene === 'race' && !this.hidden
     const thrust = Math.max(0, throttle)
     const pitch = 43 + speed * 122 + thrust * 19 + (boosting ? 42 : 0)
@@ -400,7 +438,9 @@ class GameAudio {
 
   play(name) {
     if (!this.ctx || this.hidden || this.ctx.state !== 'running') return
-    const t = this.ctx.currentTime + 0.005
+    const now = this.time()
+    if (now === null) return
+    const t = now + 0.005
     const cooldown = { move: 0.045, crash: 0.24, boost: 0.3, error: 0.2 }[name] || 0.06
     if (t - (this.lastCue.get(name) ?? -100) < cooldown) return
     this.lastCue.set(name, t)

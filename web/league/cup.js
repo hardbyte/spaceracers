@@ -6,6 +6,7 @@ import { captains } from '../arena/captains.js'
 import { replayRound } from '../arena/competition.js'
 import { runLab } from './simulate.js'
 import { arenaPlayer } from './arena-viewer.js'
+import { motion } from './motion.js'
 import { breakdown } from './breakdown.js'
 
 const find = (id) => captains.find((c) => c.id === id)
@@ -93,7 +94,7 @@ export function cup(root, data, exhibition) {
       <h2>Models at the helm</h2><p>In the Cup, programs written by the models fly the ships. Here, Sol and Terra took command themselves. Follow their radio calls and see the routes they chose as the score changed.</p></div>
       <a href="#command/0" class="btn">${icon('play')} Watch Sol vs Terra</a>
     </section>
-    <section class="cup-links"><a href="#arena-lab">Try a matchup ${icon('arrow')}</a><a href="../#salvage">Pilot a ship ${icon('arrow')}</a><a href="#season">See circuit standings ${icon('arrow')}</a><a href="#format">How scoring works ${icon('arrow')}</a></section>`
+    <section class="cup-links"><a href="#motion">Moving vs frozen ${icon('arrow')}</a><a href="#arena-lab">Try a matchup ${icon('arrow')}</a><a href="../#salvage">Pilot a ship ${icon('arrow')}</a><a href="#season">See circuit standings ${icon('arrow')}</a><a href="#format">How scoring works ${icon('arrow')}</a></section>`
   }
   function captain(id) {
     const c = table.find((t) => t.id === id)
@@ -182,6 +183,7 @@ export function cup(root, data, exhibition) {
           </div>`
           })
           .join('')}</div>
+        <div class="cup-links"><a href="#motion/${match.teams.join('/')}/${index}">Compare this round with frozen obstacles ${icon('arrow')}</a></div>
         <div class="policy-pair">${teams.map(strategyLink).join('')}</div>`
       }`
     return arenaPlayer($('#replay'), map, round, teams, local ? undefined : { share: href(index), moment })
@@ -244,6 +246,7 @@ export function cup(root, data, exhibition) {
       )
   }
   return (page, a, b, h, moment) => {
+    if (page === 'motion') return motion(root, data, ['#motion', a, b, h].join('/'), moment)
     if (page === 'command') return matchPage(exhibition, Number(a || 0), false, moment)
     if (page === 'salvage')
       return matchPage(

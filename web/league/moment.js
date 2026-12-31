@@ -10,7 +10,7 @@ function isReplayRoute(route) {
   const [page, a, b, round, ...extra] = route.split('/')
   if (page === '#command') return b === undefined && readIndex(a) !== null
   return (
-    (page === '#race' || page === '#salvage') &&
+    (page === '#race' || page === '#salvage' || page === '#motion') &&
     teams.has(a) &&
     teams.has(b) &&
     a !== b &&

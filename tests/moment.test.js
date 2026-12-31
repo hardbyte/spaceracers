@@ -6,6 +6,7 @@ test('an official moment preserves replay identity, ship slot and camera', () =>
   for (const [route, view] of [
     ['#race/sol/terra/5', 'chase'],
     ['#salvage/astra/sol/3', 'map'],
+    ['#motion/sol/terra/2', 'follow'],
     ['#command/1', 'follow'],
   ]) {
     const moment = { tick: 1234, ship: 5, view }

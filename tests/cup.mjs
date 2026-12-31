@@ -14,6 +14,7 @@ import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { promisify } from 'node:util'
 import { setTimeout as delay } from 'node:timers/promises'
+import { time } from '../web/ui.js'
 
 const execute = promisify(execFile)
 const repo = fileURLToPath(new URL('..', import.meta.url))
@@ -258,6 +259,124 @@ async function commandExhibition(page, leagueURL, { narrow = false } = {}) {
   )
 }
 
+async function motionComparison(page, small, leagueURL, data) {
+  const response = await page.request.get(new URL('../arena/frozen.json', leagueURL).href)
+  assert.ok(response.ok(), 'The frozen Cup recordings are available')
+  const frozen = await response.json()
+  await page.goto(new URL('#motion', leagueURL).href)
+  const viewer = page.getByRole('region', { name: 'Synchronized replays', exact: true })
+  await viewer.getByLabel('Moving obstacle replay', { exact: true }).waitFor()
+  await viewer.getByLabel('Frozen obstacle replay', { exact: true }).waitFor()
+  const matchup = await viewer.getByRole('combobox', { name: 'Matchup', exact: true }).inputValue()
+  const arenaPicker = viewer.getByRole('combobox', { name: 'Arena', exact: true })
+  const arena = (Number(await arenaPicker.inputValue()) + 1) % data.arenas.length
+  const movingMatch = data.matches.find(({ teams }) => teams.join('/') === matchup)
+  const frozenMatch = frozen.matches.find(({ teams }) => teams.join('/') === matchup)
+  assert.ok(movingMatch && frozenMatch, 'The selected matchup exists in both tournaments')
+  await arenaPicker.selectOption(String(arena))
+
+  const slider = viewer.getByRole('slider', { name: 'Both replays', exact: true })
+  const panes = viewer.locator('.parallel-runs > section')
+  for (const swap of [0, 1]) {
+    const index = movingMatch.rounds.findIndex((round) => round.arena === arena && round.swap === swap)
+    const rounds = [movingMatch.rounds[index], frozenMatch.rounds[index]]
+    const hash = `#motion/${matchup}/${index}`
+    const link = viewer.locator(`.heat-links a[href="${hash}"]`)
+    await link.click()
+    await page.waitForFunction(
+      (hash) =>
+        location.hash === hash &&
+        document.querySelector('.motion-player .heat-links a.chosen')?.hash === hash,
+      hash,
+    )
+    await pause(page)
+    await slider.press('End')
+    assert.equal(Number(await slider.inputValue()), data.arenas[arena].seconds * 60)
+    assert.deepEqual(
+      await panes.evaluateAll((sections) =>
+        sections.map((pane) =>
+          Array.from(pane.querySelectorAll('[data-points]'), (n) => Number(n.textContent)),
+        ),
+      ),
+      rounds.map(roundScores),
+      'Both pane scores follow the captains after a station swap',
+    )
+  }
+
+  const round = movingMatch.rounds.findIndex((round) => round.arena === arena && round.swap === 1)
+  const [moving, fixed] = [movingMatch.rounds[round], frozenMatch.rounds[round]]
+  const slot = 4
+  const pick = (orders) => orders[slot % 2][slot >> 1]
+  const firstDifference = moving.decisions.findIndex((orders, i) => {
+    const a = pick(orders),
+      b = pick(fixed.decisions[i])
+    return a.target !== b.target || a.boost !== b.boost
+  })
+  assert.ok(firstDifference > 0, 'The selected pilot has a recorded mid-round divergence')
+  const focus = viewer.getByRole('combobox', { name: 'Focus ship', exact: true })
+  await focus.selectOption(String(slot))
+  const name = await focus.locator('option:checked').textContent()
+  assert.deepEqual(await viewer.locator('.parallel-runs footer b').allTextContents(), [name, name])
+  await button(viewer, 'Follow').click()
+  await viewer.getByRole('button', { name: /^First different order/ }).click()
+  const tick = firstDifference * 60
+  assert.equal(await slider.inputValue(), String(tick))
+  assert.equal(await viewer.locator('#position').textContent(), time(tick))
+  assert.deepEqual(
+    await viewer.locator('.parallel-runs footer span').allTextContents(),
+    [moving, fixed].map((record) => {
+      const { target, boost } = pick(record.decisions[firstDifference])
+      return (target < 0 ? 'Home' : `Signal ${target + 1}`) + (boost ? ' · Boost' : '')
+    }),
+  )
+
+  // Exercise the share fallback without writing to the system clipboard.
+  await page.evaluate(() => {
+    Object.defineProperty(navigator, 'clipboard', {
+      value: { writeText: () => Promise.reject(new Error('Clipboard unavailable in this test')) },
+    })
+  })
+  await button(viewer, 'Copy moment').click()
+  const link = viewer.getByRole('textbox', { name: 'Replay moment link', exact: true })
+  await link.waitFor({ state: 'visible' })
+  const moment = new URL(await link.inputValue())
+  assert.equal(
+    moment.origin + moment.pathname,
+    leagueURL,
+    'The copied link stays on the configured league page',
+  )
+  const [hash, params] = moment.hash.split('?')
+  assert.equal(hash, `#motion/${matchup}/${round}`)
+  assert.deepEqual(Object.fromEntries(new URLSearchParams(params)), {
+    tick: String(tick),
+    ship: String(slot),
+    view: 'follow',
+  })
+
+  await small.setViewportSize({ width: 320, height: 568 })
+  await small.goto('about:blank')
+  await small.goto(moment.href)
+  const mobile = small.getByRole('region', { name: 'Synchronized replays', exact: true })
+  await button(mobile, 'Play').waitFor()
+  assert.equal(
+    await mobile.getByRole('slider', { name: 'Both replays', exact: true }).inputValue(),
+    String(tick),
+  )
+  assert.equal(
+    await mobile.getByRole('combobox', { name: 'Focus ship', exact: true }).inputValue(),
+    String(slot),
+  )
+  assert.equal(await button(mobile, 'Follow').getAttribute('aria-pressed'), 'true')
+  assert.deepEqual(await mobile.locator('.parallel-runs footer b').allTextContents(), [name, name])
+  for (const mode of ['Moving', 'Frozen']) {
+    assert.ok(await mobile.getByLabel(`${mode} obstacle replay`, { exact: true }).isVisible())
+  }
+  await noOverflow(small, 'Paired replays at 320px')
+  console.log(
+    '✓ Moving and frozen replays agree with both station swaps and restore a focused moment on mobile.',
+  )
+}
+
 export async function cup(browser, url) {
   const context = await browser.newContext({
     viewport: { width: 1440, height: 1000 },
@@ -471,6 +590,7 @@ export async function cup(browser, url) {
       await small.setViewportSize({ width, height: 844 })
       await commandExhibition(small, leagueURL, { narrow: true })
     }
+    await motionComparison(page, small, leagueURL, data)
     assert.deepEqual(errors, [], 'Browser errors while watching or practicing Salvage Cup')
     console.log(
       '✓ Cup standings, replays, deliveries, captains and recording imports fit narrow mobile layouts.',
