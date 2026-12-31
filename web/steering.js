@@ -9,6 +9,12 @@ export function stick(x, y, reach) {
   return { x: x * scale, y: y * scale, power }
 }
 
+// Easy steer chooses a position across the road. Give short slides enough
+// range to change lanes, then ease out towards the edge of the pad.
+export function easyLane({ x, power }) {
+  return Math.sign(x) * power * (2 - power)
+}
+
 // The camera stays north-up in Classic and Salvage. Turn towards the
 // finger's compass bearing by the short arc, slowing before a sharp turn.
 // In particular, don't fly straight into a wall while turning around.

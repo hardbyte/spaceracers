@@ -2,7 +2,8 @@ import assert from 'node:assert/strict'
 import { readFile } from 'node:fs/promises'
 import test from 'node:test'
 import { circuits } from '../web/circuits.js'
-import { createLesson } from '../web/first-lap.js'
+import { createLesson, cueDistance } from '../web/first-lap.js'
+import { easyLane, stick } from '../web/steering.js'
 import { initSync, sample, Simulation } from '../web/pkg/engine.js'
 
 initSync({ module: await readFile(new URL('../web/pkg/engine_bg.wasm', import.meta.url)) })
@@ -51,6 +52,20 @@ test('a partial drag towards each upcoming lane can collect all five practice st
     stars.filter((star) => star.collected).map((star) => star.lane),
     [0, -1, 1, -1, 1],
   )
+})
+
+test('short slides after a delayed response to a cue still collect every star', () => {
+  for (const frames of [0, 15, 30]) {
+    // At 15 Hz give the pilot up to two seconds to react to each cue.
+    const pending = Array(frames).fill(0)
+    let target = 0
+    const { pickups } = flyLesson((upcoming, ship) => {
+      if (upcoming && upcoming.distance - ship.course_distance < cueDistance) target = upcoming.lane * 20
+      pending.push(target)
+      return easyLane(stick(pending.shift(), 0, 62))
+    })
+    assert.equal(pickups, 5, 'Reaction delay of ' + frames + ' frames')
+  }
 })
 
 test('a swept pickup scores once and the next hint skips missed stars', () => {

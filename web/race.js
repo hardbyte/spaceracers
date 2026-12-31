@@ -4,7 +4,7 @@ import { RaceView, angleDelta, clamp, plot } from './graphics.js'
 import { icon, escapeHTML as esc, time } from './ui.js'
 import { profile, record, saveProfile, saveRecord } from './storage.js'
 import { audio } from './audio.js'
-import { createLesson } from './first-lap.js'
+import { createLesson, cueDistance } from './first-lap.js'
 
 const stepMs = 1000 / 60
 const empty = () => ({ turn: 0, throttle: 0, boost: false, reset: false })
@@ -258,7 +258,7 @@ export function startRace({ root, track, mode, racers, me, exit, restart, online
     hud.guide.hidden = lesson || tick > 210 || speed > 90
     if (lesson) {
       const star = stage.lesson.next(s)
-      const near = star && star.distance - s.course_distance < 870
+      const near = star && star.distance - s.course_distance < cueDistance
       hud.note.textContent = !star
         ? 'Finish'
         : !near

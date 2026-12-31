@@ -12,7 +12,7 @@
  * CHROME_CHANNEL selects an installed Chrome channel instead of bundled Chromium.
  * BROWSER_ENGINE=webkit or firefox selects another installed Playwright engine.
  * PLAYWRIGHT_BROWSERS_PATH can select a local browser bundle directory.
- * BROWSER_SCOPE=league, game, learn, classic, arena, cup, blood, starter or finish selects a section (default: all).
+ * BROWSER_SCOPE=league, game, mobile, learn, classic, arena, cup, blood, starter or finish selects a section (default: all).
  * The finish scope runs the two-browser race, rematch and host migration.
  * BROWSER_ARTIFACT_DIR optionally saves screenshots when an assertion fails.
  * This script uses fresh isolated profiles and never changes the user's browser.
@@ -503,7 +503,7 @@ async function mobile(url) {
     assert.equal(await button('Turn left').count(), 0, 'Drag steering is the default')
     assert.equal(await button('Thrust').count(), 0, 'Drag steering does not need a second finger to fly')
     const { x, y, travel } = await steer()
-    const touch = await holdControl(page, { x, y })
+    const touch = await holdControl(page, { x: x + 20, y })
     try {
       await waitForLane(0)
       await page.waitForFunction(() => Number(document.querySelector('#speed')?.textContent) > 35)
@@ -517,6 +517,14 @@ async function mobile(url) {
     }
     await waitForDrive(0, false)
     await page.locator('.steer-pad.held').waitFor({ state: 'hidden' })
+
+    const edge = await holdControl(page, { x: x - travel * 0.7, y })
+    try {
+      await waitForLane(-1)
+    } finally {
+      await edge.release()
+    }
+    await waitForDrive(0, false)
 
     const canvas = page.locator('#world')
     const field = await canvas.boundingBox()
@@ -562,6 +570,29 @@ async function mobile(url) {
 
     await button('Settings').click()
     assert.equal(await steeringMode.inputValue(), 'drag')
+    await steeringMode.selectOption('direct')
+    await button('Done').click()
+    await launchTrial()
+    const raw = await steer()
+    const direct = await holdControl(page, { x: raw.x + 20, y: raw.y })
+    try {
+      await waitForDrive(1, true)
+      await direct.move(raw.x - 20, raw.y)
+      await waitForDrive(-1, true)
+      await direct.move(raw.x, raw.y)
+      await waitForDrive(0, true)
+    } finally {
+      await direct.release()
+    }
+    await waitForDrive(0, false)
+    await pause(page).click()
+    await button('Race setup').click()
+    await screen(page, 'setup')
+    await button('Back').click()
+    await screen(page, 'home')
+    console.log('✓ Direct drag still turns from the centre of the pad without lane assistance')
+
+    await button('Settings').click()
     await steeringMode.selectOption('buttons')
     await button('Done').click()
     await boot(page, url)
@@ -817,10 +848,10 @@ async function firstLap(url) {
   try {
     const page = watch(await context.newPage(), 'first-lap')
     const pad = page.locator('.steer-pad')
-    const grab = async () => {
+    const grab = async (offset = 0) => {
       await pad.waitFor()
       const box = await pad.boundingBox()
-      const x = box.x + box.width / 2,
+      const x = box.x + box.width / 2 + offset,
         y = box.y + box.height / 2
       const touch = await holdControl(page, { x, y })
       return { slide: (dx, dy = 0) => touch.move(x + dx, y + dy), release: touch.release }
@@ -829,13 +860,15 @@ async function firstLap(url) {
     await screen(page, 'race')
     await noOverflow(page, 'First lap')
     assert.equal(await page.locator('#elapsed').textContent(), '00:00.000')
-    const finger = await grab()
+    // Start near the edge of the orange handle. The initial hold still
+    // needs to fly straight, with space left for a short slide either way.
+    const finger = await grab(20)
     try {
       // Respond only to the hints that a pilot can see. The finger stays
-      // down while crossing the middle of the pad four times.
+      // down while sliding either side of the starting point.
       for (const [index, hint] of ['Centre', 'Left', 'Right', 'Left', 'Right'].entries()) {
         await page.locator('#clock-note').filter({ hasText: hint }).waitFor()
-        if (index) await finger.slide(hint === 'Left' ? -50 : 50)
+        if (index) await finger.slide(hint === 'Left' ? -20 : 20)
         await page.waitForFunction(
           (count) => Number(document.querySelector('#position').textContent) === count,
           index + 1,
@@ -869,7 +902,7 @@ async function firstLap(url) {
     } finally {
       await resume.release()
     }
-    console.log('✓ One continuous drag collects all five stars using the on-screen cues')
+    console.log('✓ An off-centre hold and short slides collect all five stars using the on-screen cues')
 
     for (const [id, name] of [
       ['sydney', 'Sydney Harbour'],
@@ -934,10 +967,20 @@ async function classic(page) {
 
 try {
   assert.ok(
-    ['all', 'game', 'learn', 'league', 'finish', 'arena', 'cup', 'blood', 'starter', 'classic'].includes(
-      scope,
-    ),
-    'BROWSER_SCOPE must be all, game, learn, league, finish, arena, cup, blood, starter or classic',
+    [
+      'all',
+      'game',
+      'mobile',
+      'learn',
+      'league',
+      'finish',
+      'arena',
+      'cup',
+      'blood',
+      'starter',
+      'classic',
+    ].includes(scope),
+    'BROWSER_SCOPE must be all, game, mobile, learn, league, finish, arena, cup, blood, starter or classic',
   )
   const url = await serverURL()
   await waitForServer(url)
@@ -952,10 +995,10 @@ try {
     await classic(page)
     await context.close()
     await rooms(url)
-    await mobile(url)
   }
+  if (['all', 'game', 'mobile'].includes(scope)) await mobile(url)
   if (scope === 'finish') await rooms(url)
-  if (scope === 'all' || scope === 'learn') await firstLap(url)
+  if (['all', 'learn', 'mobile'].includes(scope)) await firstLap(url)
   if (scope === 'all' || scope === 'classic') {
     const { classicPlay } = await import('./classic-play.mjs')
     await classicPlay(browser, url)

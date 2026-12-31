@@ -7,6 +7,8 @@ const layout = [
   [0.845, 1],
 ]
 const tau = Math.PI * 2
+// Leave time to spot the cue and slide across even after a boost pad.
+export const cueDistance = 1200
 // The race advances up to 180 ms in one animation frame. At boost speed
 // that is about 110 world units, so longer moves must not sweep through stars.
 const sweepLimit = 130

@@ -1,7 +1,7 @@
 import { profile } from './storage.js'
 import { icon } from './ui.js'
 import { clamp } from './graphics.js'
-import { aim, stick } from './steering.js'
+import { aim, easyLane, stick } from './steering.js'
 
 export function showTouch() {
   return (
@@ -60,10 +60,18 @@ function steering(root, signal) {
     if (!rect.width) return
     e.preventDefault()
     const onPad = e.currentTarget === pad
+    const centre = rect.left + rect.width / 2
+    // In Easy steer, even an off-centre grab should launch straight.
+    // Pressing either end of the pad selects that side immediately.
+    const grab =
+      lane &&
+      onPad &&
+      pad.dataset.assist === 'on' &&
+      Math.abs(e.clientX - centre) <= pad.querySelector('.steer-thumb').offsetWidth / 2
     e.currentTarget.setPointerCapture(e.pointerId)
     active = {
       id: e.pointerId,
-      x: onPad ? rect.left + rect.width / 2 : e.clientX,
+      x: onPad && !grab ? centre : e.clientX,
       y: onPad ? rect.top + rect.height / 2 : e.clientY,
       reach: lane ? Math.min(62, rect.width / 2 - 26) : Math.max(19, rect.height / 2 - 15),
     }
@@ -96,7 +104,7 @@ function steering(root, signal) {
         const assisted = pad.dataset.assist === 'on'
         if (!lane) return aim(ship, vector, assisted && !boost)
         if (assist && assisted) {
-          const [turn, throttle] = assist(vector.x)
+          const [turn, throttle] = assist(easyLane(vector))
           return { turn, throttle }
         }
         return { turn: vector.x, throttle: 1 - Math.abs(vector.x) * 0.45 }
