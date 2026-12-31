@@ -175,6 +175,13 @@
 .motion-summary th:first-child {
   text-align: left;
 }
+.motion-ranks {
+  display: block;
+  font: 600 14px var(--heading);
+  font-variant-numeric: tabular-nums;
+  color: var(--muted);
+  white-space: nowrap;
+}
 .motion-summary thead {
   font: 700 14px var(--heading);
   text-transform: uppercase;
@@ -337,6 +344,10 @@
   grid-template-columns: repeat(3, minmax(0, 1fr));
   gap: 16px;
   margin-bottom: 38px;
+}
+.motion-catalog-single .motion-grid {
+  grid-template-columns: minmax(0, 1fr);
+  max-width: 620px;
 }
 .motion-grid h3 {
   padding: 17px;

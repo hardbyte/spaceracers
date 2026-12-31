@@ -144,7 +144,8 @@ test(
   'a relocated package serves its own game and Wasm from an unrelated working directory',
   {
     skip: !builtServer && 'Build spacerace-server to run the packaged-server test.',
-    timeout: 15_000,
+    // The isolation check copies the entire site three times before starting both hosts.
+    timeout: 45_000,
   },
   async (t) => {
     const root = await temporary(t)
@@ -170,6 +171,15 @@ test(
       assert.ok(WebAssembly.validate(bytes))
       assert.deepEqual(bytes, await readFile(join(unpacked, 'web', 'pkg', 'engine_bg.wasm')))
       assert.equal((await fetch(`${packaged.url}/league/`, { signal: t.signal })).status, 200)
+      for (const name of ['carbon.wasm', 'carbon.blood', 'results.json', 'frozen.json']) {
+        const response = await fetch(`${packaged.url}/blood/${name}`, { signal: t.signal })
+        assert.equal(response.status, 200, name)
+        if (name.endsWith('.wasm')) assert.match(response.headers.get('content-type'), /^application\/wasm\b/)
+        assert.deepEqual(
+          Buffer.from(await response.arrayBuffer()),
+          await readFile(join(repo, 'web', 'blood', name)),
+        )
+      }
     } finally {
       await packaged.stop()
     }

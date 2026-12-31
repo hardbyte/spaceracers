@@ -1,0 +1,190 @@
+namespace captain
+
+fn max_i32(a: i32, b: i32) -> i32 {
+    if a > b { a } else { b }
+}
+
+fn min_i32(a: i32, b: i32) -> i32 {
+    if a < b { a } else { b }
+}
+
+fn clamp_i32(v: i32, lo: i32, hi: i32) -> i32 {
+    min_i32(hi, max_i32(lo, v))
+}
+
+fn compute_bank_pct(slack: i32, boost_slack: i32, boost_save: i32) -> i32 {
+    if slack >= 15 {
+        return 100
+    }
+    if slack >= 0 {
+        return 82 + (slack * 18) / 15
+    }
+    if boost_slack >= 0 {
+        let denom: i32 = max_i32(1, boost_save)
+        return 45 + (boost_slack * 35) / denom
+    }
+    20 + (boost_slack + 4) * 6
+}
+
+fn compute_dead_time(leftover: i32) -> i32 {
+    if leftover <= 16 {
+        return leftover
+    }
+    if leftover < 36 {
+        return ((36 - leftover) * leftover) / 20
+    }
+    0
+}
+
+fn compute_rival_pct(has_rival: i32, traffic: i32, lead: i32, pickup: i32, rival_pickup: i32, camp_off: i32) -> i32 {
+    if has_rival == 0 {
+        return 100
+    }
+    if traffic > 0 {
+        let pct: i32 = 8
+        if lead >= 12 {
+            pct = 118
+        } else {
+            if lead >= 4 {
+                pct = 104 + ((lead - 4) * 14) / 8
+            } else {
+                if lead >= -2 {
+                    pct = 62 + ((lead + 2) * 42) / 6
+                } else {
+                    if lead >= -10 {
+                        pct = 18 + ((lead + 10) * 44) / 8
+                    }
+                }
+            }
+        }
+        if traffic >= 2 && lead < 10 {
+            pct = (pct * 75) / 100
+        }
+        if camp_off == 1 {
+            pct = (pct * 80) / 100
+        }
+        return pct
+    }
+    if lead >= 6 && rival_pickup < pickup + 30 {
+        return 107
+    }
+    if lead >= -4 {
+        return 100
+    }
+    if lead >= -20 {
+        return 78 + ((lead + 20) * 22) / 16
+    }
+    72
+}
+
+fn compute_stay_pct(staying: i32, safe_eta: i32, traffic: i32, lead: i32) -> i32 {
+    if staying == 0 {
+        return 100
+    }
+    if traffic > 0 && lead < -4 {
+        return 100
+    }
+    if safe_eta <= 20 {
+        return 114
+    }
+    if safe_eta <= 45 {
+        return 110
+    }
+    106
+}
+
+fn should_boost(value: i32, safe_eta: i32, wait: i32, safe_energy: i32, slack: i32, has_rival: i32, traffic: i32, lead: i32) -> i32 {
+    if wait > 2 || safe_energy <= 0 {
+        return 0
+    }
+    if slack <= 22 {
+        return 1
+    }
+    if traffic > 0 && lead >= -10 && lead <= 18 {
+        return 1
+    }
+    if has_rival == 1 && traffic == 0 && value >= 3 && lead >= -4 && lead <= 14 {
+        return 1
+    }
+    if safe_energy >= 68 && safe_eta >= 8 {
+        return 1
+    }
+    if value >= 4 && safe_energy >= 35 && safe_eta >= 10 {
+        return 1
+    }
+    if value == 3 && safe_energy >= 52 && safe_eta >= 12 {
+        return 1
+    }
+    0
+}
+
+@export("bid")
+pub fn bid(ship: i32, signal: i32, value: i32, eta: i32, back: i32, ready: i32, rival: i32, energy: i32, remaining: i32, staying: i32, traffic: i32) -> i32 {
+    if value <= 0 || remaining <= 0 {
+        return 0
+    }
+
+    let safe_eta: i32 = max_i32(0, eta)
+    let safe_back: i32 = max_i32(0, back)
+    let safe_ready: i32 = max_i32(0, ready)
+    let safe_energy: i32 = clamp_i32(energy, 0, 100)
+
+    let pickup: i32 = max_i32(safe_eta, safe_ready)
+    let wait: i32 = max_i32(0, safe_ready - safe_eta)
+    let cycle: i32 = pickup + safe_back
+
+    let out_boost_save: i32 = if safe_energy >= 20 && wait == 0 {
+        min_i32(safe_eta / 4, safe_energy / 14)
+    } else {
+        0
+    }
+    let total_boost_save: i32 = out_boost_save + min_i32(safe_back / 6, (safe_energy + safe_eta) / 25)
+
+    let slack: i32 = remaining - cycle
+    let boost_slack: i32 = slack + total_boost_save
+
+    let has_rival: i32 = if rival < 9999 { 1 } else { 0 }
+    let rival_pickup: i32 = if has_rival == 1 { max_i32(rival, safe_ready) } else { 9999 }
+    let camp_off: i32 = if has_rival == 1 && safe_ready > safe_eta && safe_ready > rival { 1 } else { 0 }
+
+    let eff_pickup: i32 = pickup - out_boost_save / 2
+    let lead: i32 = if camp_off == 1 {
+        clamp_i32((rival - safe_eta) / 3, -6, 6)
+    } else {
+        rival_pickup - eff_pickup
+    }
+
+    // If unbankable, only bid a tiny denial score against an active rival.
+    if boost_slack < -4 {
+        if traffic > 0 && pickup + 4 < remaining && lead >= -4 {
+            let deny: i32 = clamp_i32(8 + value * 6 + clamp_i32(lead, -4, 10), 1, 50)
+            if wait == 0 && safe_energy >= 15 {
+                return deny + 1000000
+            }
+            return deny
+        }
+        return 0
+    }
+
+    let bank_pct: i32 = compute_bank_pct(slack, boost_slack, total_boost_save)
+
+    // Weight pickup slightly above return to reduce steal risk and start recharge sooner.
+    let weighted_cycle: i32 = (pickup * 105 + safe_back * 95) / 100 + wait / 4
+    let dead_time: i32 = compute_dead_time(max_i32(0, slack))
+    let eff_time: i32 = max_i32(10, weighted_cycle + 7 + (dead_time * 85) / 100)
+
+    let base_score: i32 = (value * 120000) / eff_time
+    let rival_pct: i32 = compute_rival_pct(has_rival, traffic, lead, pickup, rival_pickup, camp_off)
+    let stay_pct: i32 = compute_stay_pct(staying, safe_eta, traffic, lead)
+
+    let s1: i32 = (base_score * bank_pct) / 100
+    let s2: i32 = (s1 * rival_pct) / 100
+    let s3: i32 = (s2 * stay_pct) / 100
+    let score: i32 = clamp_i32(s3, 1, 999999)
+
+    let use_boost: i32 = should_boost(value, safe_eta, wait, safe_energy, slack, has_rival, traffic, lead)
+    if use_boost == 1 {
+        return score + 1000000
+    }
+    score
+}

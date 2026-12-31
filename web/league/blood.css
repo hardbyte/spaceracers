@@ -1,0 +1,491 @@
+.heat-table + .cup-links {
+  margin-top: 24px;
+}
+.blood-hero {
+  background:
+    linear-gradient(90deg, #040b1f4a, transparent 56%),
+    url(../art/blood.png) center 55% / cover no-repeat;
+  margin-bottom: 34px;
+}
+.blood-hero h1 em {
+  color: #ff6149;
+}
+.blood-hero p {
+  text-shadow: 0 2px 6px #051331;
+}
+.blood-toolbar,
+.blood-toolbar label,
+.matrix-key,
+.blood-invitation,
+.blood-moment .eyebrow {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+}
+.blood-invitation {
+  margin: -16px 0 36px;
+  padding: 18px 22px;
+  border: 1px solid #f05d5259;
+  border-left: 4px solid #ff6b54;
+  border-radius: 6px;
+  background: linear-gradient(110deg, #431d35, #161c37 58%, #0e1c36);
+  justify-content: space-between;
+  gap: 28px;
+}
+.blood-invitation h2 {
+  white-space: nowrap;
+  font-size: 29px;
+}
+.blood-invitation p {
+  flex: 1;
+  color: #d2def2;
+  margin: 0;
+  max-width: 66ch;
+  line-height: 1.5;
+}
+.blood-invitation .btn {
+  flex-shrink: 0;
+  font-size: 16px;
+}
+.blood-invitation .eyebrow {
+  color: #ffa184;
+}
+.blood-toolbar {
+  justify-content: space-between;
+  padding-bottom: 18px;
+  margin-bottom: 24px;
+  border-bottom: 1px solid var(--line);
+}
+.blood-toolbar select {
+  color: var(--cream);
+  font-size: 16px;
+  font-weight: 700;
+  padding: 10px 36px 10px 14px;
+  min-height: 44px;
+  background-color: #102342;
+  border: 1px solid #476087;
+  border-radius: 5px;
+  cursor: pointer;
+}
+.blood-overview {
+  grid-template-columns: minmax(0, 1.08fr) minmax(0, 1fr);
+  gap: clamp(24px, 2.5vw, 36px);
+}
+.blood-overview h3,
+.blood-moment h3 {
+  font: italic 800 27px/1.05 var(--heading);
+  text-transform: uppercase;
+  margin: 0;
+}
+.blood-overview .panel-head {
+  margin-bottom: 14px;
+}
+.blood-table .rank:not(.rank-head) {
+  min-height: 72px;
+  padding-block: 8px;
+}
+.blood-table .rank:not(.rank-head):first-of-type {
+  background-color: #dfb62a08;
+}
+.blood-table .rank .name b {
+  color: var(--team);
+}
+.blood-table .rank .name small {
+  margin-top: 2px;
+}
+#blood-matrix,
+.matrix-board {
+  height: 100%;
+}
+.matrix-board {
+  display: flex;
+  flex-direction: column;
+  padding: 14px 18px 0;
+}
+.matrix {
+  table-layout: fixed;
+  border-collapse: separate;
+  border-spacing: 4px;
+  flex: 1 0 auto;
+  width: 100%;
+  text-align: center;
+}
+.matrix th,
+.matrix td {
+  padding: 0;
+}
+.matrix th {
+  color: var(--team);
+  font: 700 clamp(14px, 1.2vw, 17px) var(--heading);
+  letter-spacing: 0.01em;
+}
+.matrix th a {
+  display: block;
+  padding: 8px 0;
+}
+.matrix th a:hover {
+  text-decoration: underline;
+}
+.matrix th:first-child {
+  width: 15%;
+  text-align: left;
+}
+.matrix thead th:first-child {
+  color: var(--muted);
+}
+.matrix .self {
+  color: #637493;
+  font-size: 21px;
+  background: #ffffff06;
+  border-radius: 4px;
+}
+.matrix-score {
+  min-height: 42px;
+  height: 100%;
+  display: grid;
+  place-items: center;
+  border-radius: 4px;
+  background-color: #20304c;
+  font-size: 17px;
+  font-weight: 700;
+  transition: background 0.12s;
+}
+.ahead {
+  color: #75e5cc;
+}
+.behind {
+  color: #ffab93;
+}
+.matrix-score.ahead,
+.matrix-key span:first-child i {
+  background: #17615e82;
+}
+.matrix-score.behind,
+.matrix-key span:nth-child(2) i {
+  background: #7338488a;
+}
+.matrix-score:hover,
+.matrix-score:focus-visible {
+  outline: 2px solid var(--cream);
+  outline-offset: -2px;
+}
+.matrix-key {
+  justify-content: center;
+  margin: 18px auto;
+  color: var(--muted);
+  font-size: 14px;
+}
+.matrix-key i {
+  display: inline-block;
+  width: 12px;
+  height: 12px;
+  margin-right: 5px;
+  vertical-align: middle;
+  border-radius: 2px;
+}
+.matrix-help {
+  padding: 14px 4px;
+  margin: 0;
+  text-align: center;
+  color: #c9d8ef;
+  border-top: 1px solid var(--line);
+  font-size: 15px;
+  min-height: 50px;
+}
+.blood-highlights {
+  margin: 42px 0;
+}
+#blood-picks {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 18px;
+}
+.blood-moment {
+  display: block;
+  padding: 22px 24px;
+  border-top: 3px solid var(--team);
+}
+.blood-moment:hover {
+  background: #172d4c;
+}
+.blood-moment .eyebrow {
+  color: var(--team);
+  justify-content: space-between;
+  margin-bottom: 18px;
+}
+.blood-moment small {
+  color: var(--muted);
+  display: block;
+  margin-top: 4px;
+  font-size: 15px;
+}
+.blood-moment p {
+  margin: 12px 0 0;
+  font-size: 15px;
+}
+.blood-moment b {
+  color: var(--team);
+}
+.blood-profile h2 {
+  margin: 38px 0 16px;
+}
+.blood-profile .team-title h1 {
+  color: var(--team);
+}
+.blood-profile .team-title {
+  margin: 24px 0;
+}
+.blood-profile pre {
+  background: #060d1c;
+  font:
+    14px/1.6 ui-monospace,
+    monospace;
+  padding: 18px;
+  border-radius: 6px;
+  border: 1px solid var(--line);
+  overflow: auto;
+  max-height: 560px;
+  user-select: text;
+}
+.blood-series a {
+  display: grid;
+  grid-template-columns: 1fr 115px 70px 20px;
+  gap: 12px;
+  align-items: center;
+  font: 700 20px var(--heading);
+  padding: 13px 20px;
+}
+.blood-series a + a {
+  border-top: 1px solid var(--line);
+}
+.blood-series a:hover {
+  background: #162d4f;
+}
+.blood-series b,
+.blood-series span:nth-child(3) {
+  text-align: right;
+}
+.blood-series .icon {
+  font-size: 13px;
+  justify-self: end;
+}
+@media (max-width: 1080px) {
+  .blood-table .rank {
+    padding-inline: 14px;
+  }
+  .blood-overview .matrix-board {
+    padding-inline: 10px;
+  }
+  .blood-table .rank .name {
+    gap: 8px;
+  }
+  .blood-table .badge {
+    width: 46px;
+  }
+  .blood-table .name b {
+    font-size: 22px;
+  }
+  .blood-table.cup-table .rank {
+    grid-template-columns: 24px minmax(0, 1fr) 74px 66px;
+  }
+  .bar nav {
+    gap: clamp(12px, 2.4vw, 32px);
+  }
+}
+@media (max-width: 960px) {
+  .blood-overview {
+    grid-template-columns: 1fr;
+  }
+  .blood-overview .matrix-board {
+    padding-inline: 20px;
+  }
+  .blood-table .rank:not(.rank-head) {
+    min-height: 62px;
+  }
+  .matrix th {
+    font-size: 17px;
+  }
+  .blood-invitation {
+    gap: 18px;
+  }
+  #blood-picks {
+    gap: 12px;
+  }
+  .blood-moment {
+    padding: 14px;
+  }
+}
+@media (min-width: 561px) and (max-width: 860px) {
+  .bar-inner {
+    gap: 12px;
+  }
+  .bar-inner img {
+    width: clamp(78px, 12vw, 108px);
+    height: auto;
+  }
+  .bar nav {
+    gap: clamp(8px, 2vw, 16px);
+  }
+  .bar nav a,
+  .play-game {
+    font-size: clamp(12px, 2.1vw, 15px);
+    letter-spacing: 0.035em;
+  }
+  .play-game {
+    padding: 9px;
+    gap: 4px;
+  }
+}
+@media (max-width: 760px) {
+  .blood-invitation {
+    display: grid;
+    grid-template-columns: 1fr auto;
+    gap: 12px;
+    padding: 14px 16px;
+  }
+  .blood-invitation p {
+    grid-column: 1/-1;
+    grid-row: 2;
+    font-size: 15px;
+  }
+  .blood-invitation .btn {
+    font-size: 14px;
+    padding: 9px;
+  }
+  .blood-invitation .eyebrow {
+    font-size: 11px;
+  }
+  .blood-invitation h2 {
+    font-size: 25px;
+  }
+  .blood-hero {
+    background-position: 50% center;
+  }
+  .blood-highlights .panel-head {
+    display: block;
+  }
+  .blood-highlights h2 {
+    margin-bottom: 8px;
+  }
+  #blood-picks {
+    grid-template-columns: 1fr;
+  }
+  .blood-moment .eyebrow {
+    margin-bottom: 10px;
+  }
+  .blood-moment h3 {
+    font-size: 25px;
+  }
+  .blood-moment p {
+    margin-top: 6px;
+  }
+  .blood-toolbar {
+    gap: 8px;
+    margin-bottom: 20px;
+    padding-bottom: 14px;
+  }
+  .blood-toolbar label {
+    gap: 8px;
+  }
+  .blood-toolbar select {
+    padding-right: 18px;
+    padding-left: 10px;
+  }
+}
+@media (max-width: 560px) {
+  .bar nav {
+    gap: 4px;
+  }
+  .bar nav a {
+    font-size: clamp(12px, 3.6vw, 16px);
+    letter-spacing: 0.02em;
+  }
+  .blood-hero {
+    background:
+      linear-gradient(0deg, #081128 28%, #071127e9 46%, transparent 69%),
+      url(../art/blood.png) 75% top / auto 65% no-repeat;
+    padding-top: 160px;
+    margin-bottom: 25px;
+  }
+  .blood-table.cup-table .rank {
+    grid-template-columns: 16px minmax(0, 1fr) 62px 52px;
+    padding-inline: 10px;
+  }
+  .blood-table .rank .name {
+    gap: 6px;
+  }
+  .blood-table .rank .name b {
+    font-size: clamp(16px, 4.8vw, 20px);
+  }
+  .blood-table .rank .name small {
+    font-size: 12px;
+  }
+  .blood-table .rank .badge {
+    width: 32px;
+    height: 39px;
+  }
+  .blood-overview .matrix-board {
+    padding-inline: 6px;
+  }
+  .matrix {
+    border-spacing: 3px;
+  }
+  .matrix th {
+    font-size: clamp(11px, 3.35vw, 16px);
+    letter-spacing: 0;
+  }
+  .matrix .matrix-score {
+    min-height: 36px;
+    font-size: clamp(12px, 3.45vw, 16px);
+  }
+  .matrix-key {
+    margin: 12px auto;
+    font-size: 13px;
+  }
+  .matrix-help {
+    font-size: 14px;
+    padding: 10px 5px;
+    min-height: 60px;
+  }
+  .blood-toolbar label span {
+    display: none;
+  }
+  .blood-toolbar select {
+    font-size: 14px;
+    min-height: 40px;
+    padding-right: 8px;
+  }
+  .blood-overview h3 {
+    font-size: 23px;
+  }
+  .blood-series a {
+    font-size: 18px;
+    grid-template-columns: 1fr auto 38px 16px;
+    gap: 8px;
+    padding: 12px;
+  }
+  .blood-profile pre {
+    font-size: 12px;
+  }
+}
+@media (max-width: 370px) {
+  .blood-table .rank .badge {
+    display: none;
+  }
+  .blood-invitation {
+    padding: 12px;
+    gap: 8px;
+  }
+  .blood-invitation .eyebrow {
+    letter-spacing: 0.05em;
+  }
+  .blood-invitation .btn {
+    font-size: 13px;
+  }
+  .matrix {
+    border-spacing: 2px;
+  }
+  .matrix th {
+    font-size: 11px;
+  }
+}

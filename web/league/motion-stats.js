@@ -1,26 +1,46 @@
 // A pair keeps team order constant even when round two reverses the stations.
 export function compareMotion(cup, frozen) {
+  const blood = cup.mode === 'blood'
+  const routePrefix = blood ? '#blood-motion' : '#motion'
+  const version = blood ? 1 : 2
+  const ordersKey = blood ? 'orders' : 'decisions'
   if (
-    frozen.version !== 2 ||
-    frozen.mode !== 'frozen' ||
-    frozen.matches.length !== cup.matches.length ||
-    frozen.arenas.length !== cup.arenas.length
+    cup.mode !== (blood ? 'blood' : 'salvage') ||
+    cup.version !== version ||
+    frozen?.version !== version ||
+    frozen.mode !== (blood ? 'blood' : 'frozen') ||
+    frozen.matches?.length !== cup.matches.length ||
+    frozen.arenas?.length !== cup.arenas.length ||
+    (blood && JSON.stringify(frozen.models) !== JSON.stringify(cup.models))
   )
     throw Error('The two tournaments do not match.')
   const pairs = []
   const totals = new Map()
   for (const [index, match] of cup.matches.entries()) {
     const other = frozen.matches[index]
-    if (other.rounds.length !== match.rounds.length || match.teams.some((id, i) => id !== other.teams[i]))
+    if (
+      other?.rounds?.length !== match.rounds.length ||
+      other.teams?.length !== match.teams.length ||
+      match.teams.some((id, i) => id !== other.teams[i])
+    )
       throw Error('The captains differ between tournaments.')
     for (const [i, round] of match.rounds.entries()) {
       const { arena, swap } = round
       const replay = other.rounds[i]
+      const map = cup.arenas[arena]
+      const fixedMap = frozen.arenas[arena]
+      const expectedOrders = map?.seconds * (blood ? 6 : 1)
       if (
-        replay.arena !== arena ||
+        replay?.arena !== arena ||
         replay.swap !== swap ||
-        cup.arenas[arena].name !== frozen.arenas[arena].name ||
-        round.decisions.length !== replay.decisions.length
+        !map ||
+        !fixedMap ||
+        map.name !== fixedMap.name ||
+        map.seconds !== fixedMap.seconds ||
+        !Array.isArray(round[ordersKey]) ||
+        round[ordersKey].length !== expectedOrders ||
+        !Array.isArray(replay[ordersKey]) ||
+        replay[ordersKey].length !== expectedOrders
       )
         throw Error('The rounds do not use the same arena, clock and starting stations.')
       const scores = [round, replay].map((r) => [r.scores[swap], r.scores[1 - swap]])
@@ -35,7 +55,7 @@ export function compareMotion(cup, frozen) {
         flipped: moving * fixed < 0,
         tieChanged: (moving === 0) !== (fixed === 0),
         swing: Math.abs(moving - fixed),
-        route: '#motion/' + match.teams.join('/') + '/' + i,
+        route: routePrefix + '/' + match.teams.join('/') + '/' + i,
       })
       for (const [j, id] of match.teams.entries()) {
         const points = totals.get(id) ?? [0, 0]
@@ -47,6 +67,7 @@ export function compareMotion(cup, frozen) {
   }
   const featured = pairs.toSorted((a, b) => Number(b.flipped) - Number(a.flipped) || b.swing - a.swing)[0]
   return {
+    routePrefix,
     pairs,
     totals,
     featured,

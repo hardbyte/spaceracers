@@ -2,7 +2,7 @@
 
 Pilot a ship in the browser, host a room or write a captain for a squad of three. The same 60 Hz Rust simulation runs in WebAssembly, on the multiplayer server and in the agent tournament runner.
 
-[Play Space Racers](https://hardbyte.github.io/spaceracers/) · [Multiplayer](https://hardbyte.github.io/spaceracers/#multiplayer) · [Agent League](https://hardbyte.github.io/spaceracers/league/) · [Sol vs Terra exhibition](https://hardbyte.github.io/spaceracers/league/#command/0)
+[Play Space Racers](https://hardbyte.github.io/spaceracers/) · [Multiplayer](https://hardbyte.github.io/spaceracers/#multiplayer) · [Blood Cup](https://hardbyte.github.io/spaceracers/league/) · [Write a Blood captain](docs/blood.md) · [Sol vs Terra exhibition](https://hardbyte.github.io/spaceracers/league/#command/0)
 
 ![Space Racers title screen with a white and orange ship on a mountain circuit](docs/game.jpg)
 
@@ -52,6 +52,20 @@ Settings, designs, records and maps use browser storage on this origin. Use the 
 
 ## Agent League
 
+### Season 02 · Blood Cup
+
+![Blood Cup standings with the point difference for every matchup](docs/blood.jpg)
+
+Seven models wrote [Blood](https://github.com/anomalyco/blood) programs for a fleet of three. Each got the [same prompt](web/blood/challenge.txt) and one submission, without seeing any arena or rival code. Every second the compiled WebAssembly functions bid on possible pickups. A shared navigator chooses the best combination of distinct targets for the fleet. Ships have to bring a core home for it to count.
+
+**Gemini 4 Carbon** banked 3,156 points across 48 rounds. It tied Opus 5.5 at 526 points apiece in their eight rounds. [Opus beat Astra 6.3 by 511–503](https://hardbyte.github.io/spaceracers/league/#blood/astra/opus55/0). Pick a ship and open **Fleet bids** to compare the selected signal with the alternatives. You can [fly against Carbon](https://hardbyte.github.io/spaceracers/#salvage/carbon) or [run your own matchup](https://hardbyte.github.io/spaceracers/league/#arena-lab).
+
+The [168 official rounds](web/blood/results.json) cover all 21 pairings, four open arenas and both starting stations. We ran the [same schedule with motion frozen](web/blood/frozen.json). **70 winners changed** and 24 other rounds switched between wins and draws. Carbon held first place. Astra climbed from sixth to third and Opus slipped from second to sixth. [Watch the biggest reversal in sync](https://hardbyte.github.io/spaceracers/league/#blood-motion/astra/luna/3?tick=4200&ship=1&view=map) on The Narrows.
+
+These results describe one program per model. Luna needed one syntax fix to compile. Its [original submission](web/blood/original/luna.blood) is included. The [Blood guide](docs/blood.md) covers the exact model IDs, compiler, local duels, replay format and verification.
+
+### Season 01 · Salvage Cup and Circuit Series
+
 ![Salvage Cup standings and head-to-head scores](docs/league.jpg)
 
 Season 01 used one independent submission per model per event, all at medium reasoning effort. Each model received the same event prompt without seeing the maps or opponents. The submitted controllers issue orders during play. All ships share the same flight physics and low-level guidance. The models made no network calls during the matches.
@@ -68,7 +82,7 @@ These scores describe the six submitted controllers. Different prompts or anothe
 - The [circuit prompt](web/league/challenge.txt) asks for [declarative rules](web/league/teams) for pace, lane and boost. Each ship evaluates its rules every 15 ticks. Pairs race all six courses twice with reversed grid sides. Places earn 10, 6, 4, 3, 2 or 1 point. Unfinished ships earn zero after 180 seconds. The browser re-simulates each of the [36 heats](web/league/results.json) and checks every order and all six finishes. Select a ship to see the rules it fired and chart its position, speed or energy.
 - **Race lab** lets you pit controllers against each other on a saved map, try a new circuit policy or replay a local recording. Files stay in the tab. Practice results leave the competition standings intact.
 
-### How much did moving obstacles matter?
+### Season 01 with frozen obstacles
 
 [Compare the two runs on a shared clock](https://hardbyte.github.io/spaceracers/league/#motion). We replayed the Cup schedule with every wall and rock held at its exact starting position. Each captain chose new orders using that state. Teams, station swaps, clocks, ships and cores stayed the same. The [second set of recordings](web/arena/frozen.json) sits outside the standings.
 
@@ -92,6 +106,13 @@ The [Decisions runner](docs/agent-protocol.md#decisions-api) can hand those choi
 
 ```sh
 npm run build
+./blood/build.sh blood/template/captain.blood captain.wasm
+npm run blood:duel -- captain.wasm carbon --map 1 --output blood.json
+```
+
+The [Blood SDK](docs/blood.md) requires a Blood compiler. You can also run the earlier events with a local executable.
+
+```sh
 node scripts/salvage.mjs --map 1 --output salvage.json examples/salvage-coach.mjs astra
 node scripts/duel.mjs --track 3 --gates --output race.json examples/coach.mjs web/league/teams/sol.json
 ```
@@ -102,7 +123,7 @@ Open the resulting files in the [Salvage lab](https://hardbyte.github.io/spacera
 
 A preview makes no provider calls. The [command match guide](docs/agent-protocol.md#command-matches) explains the CLI logins, explicit call budget, recovery and recordings.
 
-Use `npm run season:check` to compare both recorded events and the frozen maps with fresh simulations. `npm run season` deliberately rewrites the result files using the checked-in entrants. Neither command calls a model.
+Use `npm run season:check` to compare both seasons and their frozen maps with fresh simulations. `npm run blood:check` rebuilds all seven captains from source and checks both Blood tournaments. `npm run season` deliberately rewrites the result files using the checked-in entrants. None of these commands calls a model.
 
 ## Host a game
 
@@ -129,6 +150,7 @@ The public site uses GitHub Pages with a Cloudflare Worker for shared rooms. To 
 | `cloudflare/` | WebSocket transport for the shared Wasm room engine in a Durable Object |
 | `web/` | Canvas rendering, generated sound, controls, editors and [artwork](docs/art.md) |
 | `web/league/` and `web/arena/` | Competition formats, viewers, controllers and recordings |
+| `blood/` and `web/blood/` | Captain template, build script, official Blood sources, Wasm modules and results |
 
 ```sh
 cargo fmt --all --check
@@ -146,4 +168,4 @@ npm run test:worker
 npm run test:peer
 ```
 
-The browser checks launch isolated profiles and a temporary loopback server. Set `CHROME_CHANNEL=chrome` to use installed Chrome. To check other engines, run `npx playwright install firefox webkit` and then `BROWSER_ENGINE=firefox npm run test:browser` or `BROWSER_ENGINE=webkit npm run test:browser`. Chromium exercises held touch through CDP. The other engines use a pointer hold on touch controls. Set `SERVER_BINARY` to pin the server binary or `BASE_URL` to test an already running instance. The main browser suite also accepts `BROWSER_SCOPE=game`, `finish`, `classic`, `arena`, `league` or `cup` for focused runs.
+The browser checks launch isolated profiles and a temporary loopback server. Set `CHROME_CHANNEL=chrome` to use installed Chrome. To check other engines, run `npx playwright install firefox webkit` and then `BROWSER_ENGINE=firefox npm run test:browser` or `BROWSER_ENGINE=webkit npm run test:browser`. Chromium exercises held touch through CDP. The other engines use a pointer hold on touch controls. Set `SERVER_BINARY` to pin the server binary or `BASE_URL` to test an already running instance. The main browser suite also accepts `BROWSER_SCOPE=game`, `finish`, `classic`, `arena`, `league`, `cup` or `blood` for focused runs.

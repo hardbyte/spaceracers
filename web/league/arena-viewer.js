@@ -4,6 +4,7 @@ import { shipArt } from '../ships.js'
 import { escapeHTML as esc, icon, time } from '../ui.js'
 import { turningPoint } from './breakdown.js'
 import { choicePanel } from './choice-panel.js'
+import { bidPanel } from './bid-panel.js'
 import { radioLog } from './radio.js'
 import { bindMomentCopy, momentButton, momentFallback, validateMoment } from './moment.js'
 
@@ -78,7 +79,7 @@ export function replayShips(teams, swap) {
   return Array.from({ length: 6 }, (_, slot) => {
     const captain = teams[(slot + swap) % 2]
     return {
-      name: captain.label.split(' ')[0] + ' ' + ((slot >> 1) + 1),
+      name: (captain.short || captain.label.split(' ')[0]) + ' ' + ((slot >> 1) + 1),
       skin: { hull: captain.hull, color: captain.color, accent: '#fff3df', pattern: slot >> 1 },
     }
   })
@@ -131,6 +132,7 @@ export function arenaPlayer(root, map, round, teams, { share, moment } = {}) {
     <div class="reason"><span class="eyebrow">Orders</span><span id="decision"></span></div>
     ${round.briefings ? '<section aria-label="Captain instructions" class="radio"></section>' : ''}
     ${round.selector ? '<section class="choice-panel" aria-label="Fleet choices"></section>' : ''}
+    ${teams.some((t) => t.bid) ? '<section class="bid-panel" aria-label="Fleet bids"></section>' : ''}
     <section class="trace">
       <div class="trace-head"><span class="eyebrow">Banked points</span>
         <div>${teams.map((t) => `<b style="color:${t.color}">${esc(t.label)}</b>`).join('')}</div>
@@ -171,6 +173,12 @@ export function arenaPlayer(root, map, round, teams, { share, moment } = {}) {
   const choices =
     round.selector &&
     choicePanel($('.choice-panel'), round, teams, (at) => {
+      playing = false
+      seek(at)
+    })
+  const bids =
+    $('.bid-panel') &&
+    bidPanel($('.bid-panel'), map, round, teams, (at) => {
       playing = false
       seek(at)
     })
@@ -223,6 +231,7 @@ export function arenaPlayer(root, map, round, teams, { share, moment } = {}) {
     slider.value = trace.value = tick
     needle.style.left = (100 * tick) / limit + '%'
     $('#position').textContent = time(tick)
+    bids?.(tick, slot)
     if (index !== prior) {
       prior = index
       radio?.(tick)

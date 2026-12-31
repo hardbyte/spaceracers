@@ -466,7 +466,8 @@ export async function cup(browser, url) {
   try {
     const page = await watch(context, 'cup', errors)
     const leagueURL = new URL('league/', url).href
-    await page.goto(leagueURL, { waitUntil: 'networkidle' })
+    const cupURL = new URL('#cup', leagueURL).href
+    await page.goto(cupURL, { waitUntil: 'networkidle' })
     const response = await page.request.get(new URL('arena/results.json', url).href)
     assert.ok(response.ok(), 'The recorded cup results are available')
     const data = await response.json()
@@ -639,7 +640,7 @@ export async function cup(browser, url) {
     await circuitTrace(page)
 
     const small = await watch(mobileContext, 'cup-mobile', errors)
-    await small.goto(leagueURL, { waitUntil: 'networkidle' })
+    await small.goto(cupURL, { waitUntil: 'networkidle' })
     await small.getByRole('heading', { name: 'Standings', exact: true }).waitFor()
     for (const width of [320, 390]) {
       await small.setViewportSize({ width, height: 844 })

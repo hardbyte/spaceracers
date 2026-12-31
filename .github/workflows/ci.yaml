@@ -42,6 +42,19 @@ jobs:
       - run: npm test
       - name: Replay both agent competitions
         run: npm run season:check
+      - name: Rebuild and verify the Blood Cup
+        run: |
+          blood_release=$(mktemp -d "$RUNNER_TEMP/blood-0.0.28.XXXXXX")
+          trap 'rm -rf -- "$blood_release"' EXIT
+          blood_archive="$blood_release/blood.tar.gz"
+          curl --fail --silent --show-error --location --retry 3 \
+            https://github.com/anomalyco/blood/releases/download/v0.0.28/blood-0.0.28-linux-x86_64.tar.gz \
+            --output "$blood_archive"
+          printf '%s  %s\n' '6722f48ec0407017595c0539682077132385607710f1657e3766884a6483365b' "$blood_archive" | sha256sum --check
+          tar -xzf "$blood_archive" -C "$blood_release"
+          BLOOD_BIN=$(find "$blood_release" -type f -name blood -print -quit)
+          test -x "$BLOOD_BIN"
+          BLOOD_BIN="$BLOOD_BIN" npm run blood:check
       - run: npx playwright install --with-deps chromium
       - run: npm run test:browser
       - run: npm run test:editor

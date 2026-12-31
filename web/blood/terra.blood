@@ -1,0 +1,67 @@
+namespace captain
+
+@export("bid")
+pub fn bid(ship: i32, signal: i32, value: i32, eta: i32, back: i32, ready: i32, rival: i32, energy: i32, remaining: i32, staying: i32, traffic: i32) -> i32 {
+    let pickup: i32 = if eta > ready { eta } else { ready }
+    let trip: i32 = pickup + back
+
+    // Leave some margin for navigation delays and the final approach.
+    if trip + 10 >= remaining {
+        return 0
+    }
+
+    // Reward salvage per unit of time, with a fixed allowance for pickup,
+    // banking, and changes of direction.
+    let score: i32 = value * 1000000 / (trip + 40)
+
+    // A core that may not be banked before the end is worth less.
+    let slack: i32 = remaining - trip
+    if slack < 50 {
+        score = score * (slack + 50) / 100
+    }
+
+    // An earlier rival can take the current core and force another recharge.
+    // Arrival estimates are approximate, so close races remain eligible.
+    if rival < 9999 {
+        let rival_pickup: i32 = if rival > ready { rival } else { ready }
+        let lead: i32 = pickup - rival_pickup
+        if lead > 30 {
+            score = score * 45 / 100
+        } else {
+            if lead > 10 {
+                score = score * 65 / 100
+            } else {
+                if lead >= -10 {
+                    score = score * 80 / 100
+                }
+            }
+        }
+    }
+
+    if traffic > 0 {
+        if traffic == 1 {
+            score = score * 90 / 100
+        } else {
+            score = score * 80 / 100
+        }
+    }
+
+    // A small preference for the current target reduces oscillation.
+    if staying == 1 {
+        score = score * 106 / 100
+    }
+
+    if score < 1 {
+        score = 1
+    }
+    if score > 999999 {
+        score = 999999
+    }
+
+    // Let the navigator spend charge on trips long enough to benefit.
+    if energy >= 20 && eta >= 15 {
+        score = score + 1000000
+    }
+
+    score
+}

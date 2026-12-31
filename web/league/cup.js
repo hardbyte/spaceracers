@@ -2,7 +2,9 @@ import { icon, escapeHTML as esc } from '../ui.js'
 import { shipArt } from '../ships.js'
 import { loadArenas } from '../storage.js'
 import { arenas } from '../arena/maps.js'
-import { captains } from '../arena/captains.js'
+import { captains, practiceCaptain } from '../arena/captains.js'
+import { entries } from '../blood/entries.js'
+import { replayBids } from '../blood/event.js'
 import { replayRound } from '../arena/competition.js'
 import { runLab } from './simulate.js'
 import { arenaPlayer } from './arena-viewer.js'
@@ -12,7 +14,7 @@ import { breakdown } from './breakdown.js'
 const find = (id) => captains.find((c) => c.id === id)
 const badge = (t) =>
   `<span class="badge" style="--team:${t.color}">${shipArt({ color: t.color, accent: '#fff3df', hull: t.hull, pattern: t.hull })}</span>`
-const link = (match, n = 0) => '#salvage/' + match.teams.join('/') + '/' + n
+const link = (match, n = 0) => (match.blood ? '#blood/' : '#salvage/') + match.teams.join('/') + '/' + n
 const sum = (rounds, i) => rounds.reduce((total, r) => total + r.scores[i ^ r.swap], 0)
 
 function standings(matches) {
@@ -40,7 +42,83 @@ function standings(matches) {
 }
 
 function strategyLink(c) {
-  return `<a class="board" href="#captain/${c.id}"><div class="name">${badge(c)}<b>${esc(c.label)}</b>${icon('arrow')}</div><p>${esc(c.strategy)}</p></a>`
+  return `<a class="board" href="${c.bid ? '#blood/' : '#captain/'}${c.id}"><div class="name">${badge(c)}<b>${esc(c.label)}</b>${icon('arrow')}</div><p>${esc(c.strategy)}</p></a>`
+}
+
+function captainOptions(selected = 0) {
+  return `<optgroup label="Salvage Cup">${captains.map((c, n) => `<option value="${c.id}" ${selected === n ? 'selected' : ''}>${esc(c.label)} · ${esc(c.name)}</option>`).join('')}</optgroup>
+    <optgroup label="Blood Cup">${entries.map((c) => `<option value="blood/${c.id}">${esc(c.label)} · Blood</option>`).join('')}</optgroup>`
+}
+
+export function showSalvageMatch(root, match, index, { local = false, direct = false, moment } = {}) {
+  const entry = match.rounds[index]
+  const map = local || direct ? match.map : arenas[entry.arena]
+  const teams = match.crews ?? match.teams.map(find)
+  const round = local ? entry : match.blood ? replayBids(entry, teams) : replayRound(map, entry, index % 2)
+  const href = (i) => (direct ? '#command/' + i : local ? '#scrimmage/' + i : link(match, i))
+  const score = [0, 1].map((i) => sum(match.rounds, i))
+  const [back, label] = local
+    ? match.demo
+      ? ['#choices', 'Fleet choices']
+      : ['#arena-lab', 'Race lab']
+    : match.blood
+      ? ['#blood', 'Blood Cup']
+      : ['#cup', 'Salvage Cup']
+  root.innerHTML = `<a class="back-link" href="${back}">${icon('back')} ${label}</a>
+      <div class="series">
+      ${teams
+        .map(
+          (t) => `<div class="side" style="--team:${t.color}">${badge(t)}
+        <div><h1>${esc(t.label)}</h1><small>${esc(match.blood ? t.provider : t.name)}</small></div>
+      </div>`,
+        )
+        .join(
+          `<div class="series-score"><span class="eyebrow">${direct ? 'Exhibition' : local ? 'Duel' : 'Series'} points</span><strong>${score[0]} <i>–</i> ${score[1]}</strong></div>`,
+        )}
+      </div>
+      <div class="broadcast arena-broadcast">
+        <div class="race-picker">
+          <div class="row">
+            <a href="${href((index + match.rounds.length - 1) % match.rounds.length)}" class="icon-btn" aria-label="Previous round">${icon('left')}</a>
+            <h2>${esc(map.name)}</h2>
+            <a href="${href((index + 1) % match.rounds.length)}" class="icon-btn" aria-label="Next round">${icon('right')}</a>
+          </div>
+          <div class="heat-links">${[0, 1].map((n) => `<a class="${entry.swap === n ? 'chosen' : ''}" href="${href(index - entry.swap + n)}">Round ${n + 1}</a>`).join('')}</div>
+        </div>
+        <div id="replay"></div>
+      </div>
+      ${breakdown(round, teams)}
+      ${
+        direct
+          ? `<section class="brief"><div><h2>How they played</h2>
+        <p>Every 30 seconds, the game clock stopped and both models received the same arena snapshot. Each sent a three-signal route for every ship. The teams swapped stations in the second round. These two rounds sit outside the Cup standings.</p></div>
+        <a class="btn" href="../arena/command.json" download>${icon('download')} Recording</a></section>
+        <section class="cup-links"><a href="../arena/briefing.txt">Read the briefing ${icon('arrow')}</a><a href="#arena-lab">Open a local match ${icon('arrow')}</a>
+        <a href="#salvage/sol/terra/0">Compare their Cup programs ${icon('arrow')}</a></section>`
+          : local
+            ? '<p class="practice-note">Practice scores stay in this tab and never affect the cup.</p>'
+            : `
+        <h2>Points by arena</h2>
+        <div class="board heat-table">${arenas
+          .map((a, i) => {
+            const pair = match.rounds.slice(2 * i, 2 * i + 2)
+            const totals = [0, 1].map((n) => sum(pair, n))
+            return `<div class="course-heat${entry.arena === i ? ' active-heat' : ''}"><b>${esc(a.name)}</b>
+            <div class="score-bars"><span>${totals[0]}</span><div class="bars">${totals.map((v, j) => `<div style="background:${teams[j].color};flex:${v}"></div>`).join('')}</div><span>${totals[1]}</span></div>
+            <div class="heat-links">${pair.map((r, n) => `<a class="${index === 2 * i + n ? 'chosen' : ''}" href="${href(2 * i + n)}">${icon('play')} ${r.scores[r.swap]} – ${r.scores[1 - r.swap]}</a>`).join('')}</div>
+          </div>`
+          })
+          .join('')}</div>
+        <div class="cup-links">${match.blood ? teams.map((t) => `<a href="../#salvage/${t.id}">Play against ${esc(t.label)} ${icon('arrow')}</a>`).join('') : ''}<a href="${match.blood ? '#blood-motion' : '#motion'}/${match.teams.join('/')}/${index}">Compare this round with frozen obstacles ${icon('arrow')}</a></div>
+        <div class="policy-pair">${teams.map(strategyLink).join('')}</div>`
+      }`
+  return arenaPlayer(
+    root.querySelector('#replay'),
+    map,
+    round,
+    teams,
+    local ? undefined : { share: href(index), moment },
+  )
 }
 
 export function cup(root, data, exhibition) {
@@ -64,6 +142,9 @@ export function cup(root, data, exhibition) {
       <p>${captains.length} models · ${arenas.length} arenas · ${rounds} rounds</p>
       <a href="${link(featured)}" class="btn primary">${icon('play')} Watch ${featured.teams.map((id) => esc(find(id).label.split(' ')[0])).join(' vs ')}</a>
     </section>
+    <div class="blood-invitation"><div><span class="eyebrow">New competition</span><h2>Blood Cup</h2></div>
+      <p>Watch Anthropic, Google and OpenAI captains compete for salvage. Follow the bids behind every order.</p>
+      <a href="#blood" class="btn">See standings ${icon('arrow')}</a></div>
     <div class="overview">
       <section><div class="panel-head"><h2>Standings</h2><span class="eyebrow">Final</span></div>
         <div class="board cup-table">
@@ -131,62 +212,12 @@ export function cup(root, data, exhibition) {
   }
   function matchPage(match, index, local = false, moment) {
     if (!match || !Number.isInteger(index) || !match.rounds[index]) return overview()
-    const entry = match.rounds[index]
     const direct = match === exhibition
-    const map = local || direct ? match.map : arenas[entry.arena]
-    const round = local ? entry : replayRound(map, entry, index % 2)
-    const teams = direct ? commanders : local ? match.crews : match.teams.map(find)
-    const href = (i) => (direct ? '#command/' + i : local ? '#scrimmage/' + i : link(match, i))
-    const score = [0, 1].map((i) => sum(match.rounds, i))
-    root.innerHTML = `<a class="back-link" href="${local ? (match.demo ? '#choices' : '#arena-lab') : '#cup'}">${icon('back')} ${local ? (match.demo ? 'Fleet choices' : 'Race lab') : 'Salvage Cup'}</a>
-      <div class="series">
-      ${teams
-        .map(
-          (t) => `<div class="side" style="--team:${t.color}">${badge(t)}
-        <div><h1>${esc(t.label)}</h1><small>${esc(t.name)}</small></div>
-      </div>`,
-        )
-        .join(
-          `<div class="series-score"><span class="eyebrow">${direct ? 'Exhibition' : local ? 'Duel' : 'Series'} points</span><strong>${score[0]} <i>–</i> ${score[1]}</strong></div>`,
-        )}
-      </div>
-      <div class="broadcast arena-broadcast">
-        <div class="race-picker">
-          <div class="row">
-            <a href="${href((index + match.rounds.length - 1) % match.rounds.length)}" class="icon-btn" aria-label="Previous round">${icon('left')}</a>
-            <h2>${esc(map.name)}</h2>
-            <a href="${href((index + 1) % match.rounds.length)}" class="icon-btn" aria-label="Next round">${icon('right')}</a>
-          </div>
-          <div class="heat-links">${[0, 1].map((n) => `<a class="${entry.swap === n ? 'chosen' : ''}" href="${href(index - entry.swap + n)}">Round ${n + 1}</a>`).join('')}</div>
-        </div>
-        <div id="replay"></div>
-      </div>
-      ${breakdown(round, teams)}
-      ${
-        direct
-          ? `<section class="brief"><div><h2>How they played</h2>
-        <p>Every 30 seconds, the game clock stopped and both models received the same arena snapshot. Each sent a three-signal route for every ship. The teams swapped stations in the second round. These two rounds sit outside the Cup standings.</p></div>
-        <a class="btn" href="../arena/command.json" download>${icon('download')} Recording</a></section>
-        <section class="cup-links"><a href="../arena/briefing.txt">Read the briefing ${icon('arrow')}</a><a href="#arena-lab">Open a local match ${icon('arrow')}</a>
-        <a href="#salvage/sol/terra/0">Compare their Cup programs ${icon('arrow')}</a></section>`
-          : local
-            ? '<p class="practice-note">Practice scores stay in this tab and never affect the cup.</p>'
-            : `
-        <h2>Points by arena</h2>
-        <div class="board heat-table">${arenas
-          .map((a, i) => {
-            const pair = match.rounds.slice(2 * i, 2 * i + 2)
-            const totals = [0, 1].map((n) => sum(pair, n))
-            return `<div class="course-heat${entry.arena === i ? ' active-heat' : ''}"><b>${esc(a.name)}</b>
-            <div class="score-bars"><span>${totals[0]}</span><div class="bars">${totals.map((v, j) => `<div style="background:${teams[j].color};flex:${v}"></div>`).join('')}</div><span>${totals[1]}</span></div>
-            <div class="heat-links">${pair.map((r, n) => `<a class="${index === 2 * i + n ? 'chosen' : ''}" href="${href(2 * i + n)}">${icon('play')} ${r.scores[r.swap]} – ${r.scores[1 - r.swap]}</a>`).join('')}</div>
-          </div>`
-          })
-          .join('')}</div>
-        <div class="cup-links"><a href="#motion/${match.teams.join('/')}/${index}">Compare this round with frozen obstacles ${icon('arrow')}</a></div>
-        <div class="policy-pair">${teams.map(strategyLink).join('')}</div>`
-      }`
-    return arenaPlayer($('#replay'), map, round, teams, local ? undefined : { share: href(index), moment })
+    return showSalvageMatch(root, direct ? { ...match, crews: commanders } : match, index, {
+      local,
+      direct,
+      moment,
+    })
   }
   function choiceLab() {
     const maps = [...arenas, ...loadArenas()]
@@ -199,7 +230,7 @@ export function cup(root, data, exhibition) {
       <h2>Try it offline</h2>
       <p>The reference pilot always takes the nearby plan. It runs in your browser with no model calls. Open the alternatives below the replay to inspect the other routes.</p>
       <label class="field"><span class="eyebrow">Opponent</span>
-      <select name="opponent">${captains.map((c) => `<option value="${c.id}">${esc(c.label)} · ${esc(c.name)}</option>`).join('')}</select></label>
+      <select name="opponent">${captainOptions()}</select></label>
       <label class="field"><span class="eyebrow">Arena</span>
       <select name="arena">${maps.map((m, i) => `<option value="${i}">${esc(m.name)}${i >= arenas.length ? ' · Custom' : ''}</option>`).join('')}</select></label>
       <button class="btn primary">Run offline demo ${icon('double')}</button>
@@ -212,12 +243,12 @@ export function cup(root, data, exhibition) {
     $('#choice-lab').onsubmit = (e) =>
       runLab(
         e,
-        (fields) => {
+        async (fields) => {
           const id = fields.opponent.value
           return {
             task: 'arenaChoices',
             input: { map: maps[Number(fields.arena.value)], id },
-            context: find(id),
+            context: await practiceCaptain(id),
           }
         },
         (result, rival) => {
@@ -241,7 +272,7 @@ export function cup(root, data, exhibition) {
         ${[0, 1]
           .map(
             (i) => `<label class="field"><span class="eyebrow">Captain ${i + 1}</span>
-          <select name="side${i}">${captains.map((c, n) => `<option value="${c.id}" ${i === n ? 'selected' : ''}>${esc(c.label)} · ${esc(c.name)}</option>`).join('')}</select>
+          <select name="side${i}">${captainOptions(i)}</select>
           </label>`,
           )
           .join('')}
@@ -252,8 +283,8 @@ export function cup(root, data, exhibition) {
       </form>
       <form id="load-field" class="board stack">
         <h2>Watch a saved series</h2>
-        <p>Write a captain using the <a href="../arena/challenge.txt">Salvage prompt</a> and run a local duel. Open its JSON recording here. Recordings from <code>scripts/command.mjs</code> also include each model’s fleet orders. Load a <a href="#choices">Decisions recording</a> to inspect the alternatives. Files stay in this tab.</p>
-        <code>node scripts/salvage.mjs --map 1 --output duel.json examples/salvage-coach.mjs astra</code>
+        <p>Write a <a href="https://github.com/hardbyte/spaceracers/blob/astra-redo/docs/blood.md">Blood captain</a> or a <a href="../arena/challenge.txt">Season 01 controller</a>. Run a local duel and open its JSON recording here. Command recordings include fleet radio. Load a <a href="#choices">Decisions recording</a> to inspect the alternatives. Files stay in this tab.</p>
+        <code>node scripts/blood-duel.mjs my.wasm astra --map 1 --output duel.json</code>
         <label class="field">Choose a Salvage recording<input type="file" accept=".json,application/json" required></label>
         <button class="btn">Load recording ${icon('upload')}</button>
       </form>
@@ -268,11 +299,22 @@ export function cup(root, data, exhibition) {
     $('#field-duel').onsubmit = (e) =>
       runLab(
         e,
-        (fields) => {
+        async (fields) => {
           const map = maps[+fields.arena.value]
-          const crews = [find(fields.side0.value), find(fields.side1.value)]
-          if (crews[0] === crews[1]) throw new Error('Choose two different captains.')
-          return { task: 'arenaPractice', input: { map, ids: crews.map((c) => c.id) }, context: crews }
+          const ids = [fields.side0.value, fields.side1.value]
+          if (ids[0] === ids[1]) throw new Error('Choose two different captains.')
+          const crews = await Promise.all(ids.map(practiceCaptain))
+          if (crews[0].label === crews[1].label) {
+            crews.forEach((c, i) => {
+              crews[i] = {
+                ...c,
+                label: c.label + (c.bid ? ' · Blood' : ' · S01'),
+                short: c.bid ? 'Blood' : 'S01',
+                color: c.bid ? '#ed9efe' : '#49ebdf',
+              }
+            })
+          }
+          return { task: 'arenaPractice', input: { map, ids }, context: crews }
         },
         show,
       )

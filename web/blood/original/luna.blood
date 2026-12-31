@@ -1,0 +1,33 @@
+namespace captain
+
+@export("bid")
+pub fn bid(ship: i32, signal: i32, value: i32, eta: i32, back: i32, ready: i32, rival: i32, energy: i32, remaining: i32, staying: i32, traffic: i32) -> i32 {
+    let pickup: i32 = if eta > ready { eta } else { ready }
+    let wait: i32 = 0
+    if rival < pickup && traffic > 0 {
+        wait = 140
+    }
+    let bank_time: i32 = pickup + back + wait
+    if bank_time >= remaining {
+        return 0
+    }
+    let cycle_time: i32 = bank_time + 200
+    let mut score: i32 = value * 100000 / cycle_time
+    if rival < pickup && traffic > 0 {
+        score = score * 3 / 4
+    }
+    if staying == 1 {
+        score = score * 105 / 100
+    }
+    if score < 1 {
+        score = 1
+    }
+    if score > 999999 {
+        score = 999999
+    }
+    if energy > 0 {
+        score + 1000000
+    } else {
+        score
+    }
+}

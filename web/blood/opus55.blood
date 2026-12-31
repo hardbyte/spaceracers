@@ -1,0 +1,89 @@
+namespace captain
+
+// Salvage Cup captain.
+// Each order is scored by how much salvage it banks per tenth of a second,
+// with safety margins for timing errors and penalties for losing races to rivals.
+
+fn max_i(a: i32, b: i32) -> i32 {
+    if a > b { a } else { b }
+}
+
+fn min_i(a: i32, b: i32) -> i32 {
+    if a < b { a } else { b }
+}
+
+// Extra time kept in reserve, because estimates can be wrong and walls or collisions can delay us.
+fn safety_margin(total: i32) -> i32 {
+    20 + total / 8
+}
+
+// Percentage multiplier that reflects the chance of losing this core to a rival.
+fn contest_factor(our_pickup: i32, rival: i32, ready: i32, traffic: i32) -> i32 {
+    if rival >= 9999 {
+        return 100
+    }
+    // A rival cannot pick up before the core recharges.
+    let rival_pickup: i32 = max_i(rival, ready)
+    let lead: i32 = rival_pickup - our_pickup
+    if lead >= 10 {
+        // We arrive clearly first.
+        return 100
+    }
+    if lead >= 0 {
+        // Close race that we narrowly lead.
+        if traffic > 0 { 75 } else { 90 }
+    } else {
+        if lead > -10 {
+            // Close race that we narrowly trail.
+            if traffic > 0 { 30 } else { 60 }
+        } else {
+            // The rival is clearly ahead.
+            if traffic > 0 { 5 } else { 35 }
+        }
+    }
+}
+
+@export("bid")
+pub fn bid(ship: i32, signal: i32, value: i32, eta: i32, back: i32, ready: i32, rival: i32, energy: i32, remaining: i32, staying: i32, traffic: i32) -> i32 {
+    if value <= 0 {
+        return 0
+    }
+    let e: i32 = max_i(eta, 0)
+    let b: i32 = max_i(back, 0)
+    let r: i32 = max_i(ready, 0)
+
+    // Pickup happens once we arrive and the core is charged.
+    let pickup: i32 = max_i(e, r)
+    let total: i32 = pickup + b
+
+    // Skip trips that cannot bank before the round ends.
+    if total + safety_margin(total) > remaining {
+        return 0
+    }
+
+    // Do not idle for a long time waiting on a core recharge.
+    let wait: i32 = r - e
+    let wait_cost: i32 = if wait > 0 { wait / 2 } else { 0 }
+
+    // Base score: value banked per unit of time.
+    let denom: i32 = total + wait_cost + 30
+    let score: i32 = value * 100000 / denom
+
+    // Adjust for rival contention.
+    score = score * contest_factor(pickup, rival, r, traffic) / 100
+
+    // Stick with the current target so ships do not swap orders back and forth.
+    if staying == 1 {
+        score = score * 115 / 100
+    }
+
+    // Near the end of the round, banking anything matters more than the rate.
+    if remaining < 300 {
+        score = score + value * 200
+    }
+
+    score = min_i(max_i(score, 1), 999999)
+
+    // Always allow boost. The navigator only spends charge when it helps.
+    score + 1000000
+}

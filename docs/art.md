@@ -1,10 +1,19 @@
 # Art and sound
 
-The three painted illustrations below are original AI-generated artwork for Space Racers. The prompts are recorded here so another contributor can reproduce the direction. The game draws its ships, circuits, stations, particles, menus and maps separately using SVG, HTML and Canvas. The music and sound effects are synthesised at runtime using the Web Audio API.
+The four painted illustrations are original AI-generated artwork for Space Racers. The game draws its ships, circuits, stations, particles, menus and maps separately using SVG, HTML and Canvas. The music and sound effects are synthesised at runtime using the Web Audio API.
 
 The [Classic assets](../web/classic-assets/) come from the original SpaceRaceRS project. The Classic loader uses the skin specified by each Tiled map. The Christchurch map's editor preview refers to Aga, so its own declared skin takes precedence.
 
 Barlow and Barlow Condensed are bundled from [Fontsource](https://fontsource.org/fonts/barlow) under the [SIL Open Font License](../web/fonts/OFL.txt).
+
+## Blood Cup
+
+[web/art/blood.png](../web/art/blood.png)
+
+The second season uses a red ringed planet, three racing ships and an orange
+moving barrier. The lead ship dives for a crystal at the edge of the banner
+text. The title and replay button are rendered separately so they stay legible
+on narrow displays.
 
 ## Title screen
 

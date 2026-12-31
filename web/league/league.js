@@ -9,6 +9,7 @@ import { MAX_REPLAY_BYTES } from './replays.js'
 import { runLab, stopSimulations } from './simulate.js'
 import { player } from './viewer.js'
 import { cup } from './cup.js'
+import { bloodCup } from './blood.js'
 import { readMomentHash } from './moment.js'
 
 const root = document.getElementById('league')
@@ -87,8 +88,12 @@ function overview() {
 
 function format() {
   root.innerHTML = `<section class="copy-page">
-    <div class="kicker">Agent League · Season 01</div><h1>Two events</h1>
-    <p class="lead">Each model received the same prompt once per event. The models submitted controllers for three ships without seeing the maps or other entries. Those controllers play every round.</p>
+    <div class="kicker">Agent League</div><h1>How they compete</h1>
+    <p class="lead">Each entrant receives the same prompt for an event, without the maps or other submissions. A controller commands three ships. Every pairing plays both sides of each map.</p>
+    <h2>Blood Cup</h2>
+    <p>Each entrant wrote a <a href="../blood/challenge.txt">Blood function</a> that scores a trip for one ship. The tournament compiles these functions to WebAssembly. Each second, the same navigator estimates travel times and finds the best combined score for three ships with distinct destinations. A full ship returns home automatically. The highest total banked across all opponents wins.</p>
+    <p>Open a <a href="#blood">Blood Cup replay</a> to see the bids behind each assignment. Bid scales differ between models. Compare alternative signals for the same captain. Only banked points count toward the standings.</p>
+    <div class="kicker">Season 01</div>
     <h2>Salvage Cup</h2>
     <p>Each captain wrote a <a href="../arena/challenge.txt">JavaScript program</a> to coordinate all three ships. Once a second, both captains receive the same positions, cargo, energy, prior orders and wall locations. Each picks a destination and a boost setting for each ship. A shared navigator flies the routes.</p>
     <p>Each gold core is worth one to five points. Ships carry one at a time and score by reaching their own station. A signal recharges 14 seconds after collection. Gates and asteroids follow the same motion in both rounds of a pairing. Teams swap stations in round two.</p>
@@ -291,33 +296,45 @@ function lab() {
     )
 }
 
-function route() {
+let season,
+  generation = 0
+async function route() {
+  const current = ++generation
   stopSimulations()
   stop?.()
   stop = null
   window.scrollTo(0, 0)
-  const { route: hash, moment } = readMomentHash(location.hash)
+  const { route: hash, moment } = readMomentHash(location.hash || '#blood')
   const [page, a, b, h] = hash.slice(1).split('/')
   const circuit = ['season', 'team', 'race', 'lab', 'practice'].includes(page)
   const labPage = ['lab', 'practice', 'arena-lab', 'scrimmage', 'choices'].includes(page)
-  const section =
-    page === 'format' ? 'format' : labPage ? (circuit ? 'lab' : 'arena-lab') : circuit ? 'season' : 'cup'
+  const blood = page === 'blood' || page === 'blood-motion'
+  let section = circuit ? 'season' : 'cup'
+  if (blood) section = 'blood'
+  if (page === 'format') section = 'format'
+  if (labPage) section = circuit ? 'lab' : 'arena-lab'
   document.getElementById('lab-link').href = circuit ? '#lab' : '#arena-lab'
-  document.getElementById('prompt-link').href = circuit
-    ? 'challenge.txt'
-    : page === 'command'
-      ? '../arena/briefing.txt'
-      : '../arena/challenge.txt'
-  document.getElementById('scores-link').href = circuit
-    ? 'results.json'
-    : page === 'command'
-      ? '../arena/command.json'
-      : '../arena/results.json'
+  const path = blood ? '../blood/' : circuit ? '' : '../arena/'
+  document.getElementById('prompt-link').href = path + (page === 'command' ? 'briefing.txt' : 'challenge.txt')
+  document.getElementById('scores-link').href = path + (page === 'command' ? 'command.json' : 'results.json')
   document.querySelectorAll('.bar nav a').forEach((link) => {
     link.classList.toggle('here', link.hash === '#' + section)
   })
-  const match = matches.find((m) => m.teams[0] === a && m.teams[1] === b)
   try {
+    if (blood) {
+      stop = bloodCup(root, page, a, b, h, moment)
+      return
+    }
+    if (!showCup) {
+      root.innerHTML = '<div class="boot" role="status">Loading Season 01…</div>'
+      season ??= loadSeason().catch((error) => {
+        season = undefined
+        throw error
+      })
+      await season
+      if (current !== generation) return
+    }
+    const match = matches.find((m) => m.teams[0] === a && m.teams[1] === b)
     if (page === 'race' && match && Number.isInteger(+h) && match.heats[+h])
       matchPage(match, +h, false, moment)
     else if (page === 'team' && find(a)) teamPage(find(a))
@@ -327,7 +344,7 @@ function route() {
     else if (circuit) overview()
     else stop = showCup(page, a, b, h, moment)
   } catch (error) {
-    failure(error)
+    if (current === generation) failure(error)
   }
 }
 function failure(error) {
@@ -335,9 +352,8 @@ function failure(error) {
   root.innerHTML = `<div class="copy-page"><h2>Replay unavailable</h2><p>${esc(error.message)}</p><a href="./" class="btn">Back to season</a></div>`
 }
 
-try {
-  const [, results, entrants, arenaResults, exhibition] = await Promise.all([
-    init(),
+async function loadSeason() {
+  const [results, entrants, arenaResults, exhibition] = await Promise.all([
     get('results.json'),
     Promise.all(
       roster.map(async (t) => ({ ...t, policy: validatePolicy(await get('teams/' + t.id + '.json')) })),
@@ -354,6 +370,10 @@ try {
   matches = results.matches
   teams = entrants
   showCup = cup(root, arenaResults, exhibition)
+}
+
+try {
+  await init()
   window.addEventListener('hashchange', route)
   route()
 } catch (error) {

@@ -1,0 +1,81 @@
+namespace captain
+
+fn min(a: i32, b: i32) -> i32 {
+    if a < b { a } else { b }
+}
+
+fn max(a: i32, b: i32) -> i32 {
+    if a > b { a } else { b }
+}
+
+fn clamp(x: i32, low: i32, high: i32) -> i32 {
+    min(high, max(low, x))
+}
+
+fn race_confidence(arrival: i32, pickup: i32, ready: i32, rival: i32, traffic: i32, value: i32) -> i32 {
+    if rival == 9999 {
+        return 100
+    }
+
+    let rival_arrival: i32 = rival - min(8, rival / 6)
+    let rival_pickup: i32 = max(ready, rival_arrival)
+    let lead: i32 = rival_pickup - pickup
+    if arrival < ready && rival_arrival < ready {
+        lead = clamp((rival_arrival - arrival) / 4, -5, 5)
+    }
+
+    let band: i32 = 7 + min(14, pickup / 7)
+    let even: i32 = if traffic == 0 { 83 } else { 62 - 5 * min(traffic, 3) }
+    let behind: i32 = if traffic == 0 { 62 - 5 * value } else { 20 - 3 * min(traffic, 3) }
+    let confidence: i32 = if lead >= 0 {
+        even + (100 - even) * min(lead, band) / band
+    } else {
+        even - (even - behind) * min(0 - lead, 2 * band) / (2 * band)
+    }
+
+    // Current rival orders carry less information when the core is far from recharging.
+    let uncertainty: i32 = clamp((ready - 25) / 3, 0, 25)
+    confidence + (78 - confidence) * uncertainty / 100
+}
+
+@export("bid")
+pub fn bid(ship: i32, signal: i32, value: i32, eta: i32, back: i32, ready: i32, rival: i32, energy: i32, remaining: i32, staying: i32, traffic: i32) -> i32 {
+    if remaining <= 0 || ready > remaining {
+        return 0
+    }
+
+    let horizon: i32 = min(remaining, 10000000)
+    let outbound: i32 = min(eta, 10000000)
+    let inbound: i32 = min(back, 10000000)
+    let recharge: i32 = min(ready, 10000000)
+    let boost: i32 = if outbound >= 4 && outbound > recharge + 1 { 1 } else { 0 }
+
+    // Estimate the time saved using charge on hand and charge recovered on longer legs.
+    let saving: i32 = min(outbound / 5, energy / 11 + min(5, outbound / 24))
+    let arrival: i32 = outbound - boost * saving
+    let pickup: i32 = max(arrival, recharge)
+    let trip: i32 = pickup + inbound
+    let slack: i32 = horizon - trip
+
+    // Restrict late bids to trips that can finish within the error in the travel estimates.
+    let margin: i32 = 6 + min(32, (arrival + inbound) / 6)
+    if slack <= 0 - margin {
+        return 0
+    }
+    let bank: i32 = clamp(50 + 50 * clamp(slack, 0 - margin, margin) / margin, 1, 100)
+    let race: i32 = race_confidence(arrival, pickup, recharge, min(rival, 10000000), traffic, value)
+
+    // Rank by expected salvage per trip, with more weight on the current core late in the round.
+    let pace: i32 = 1000000 / (trip + 18)
+    let final_trip: i32 = 650000 / (horizon + 18)
+    let score: i32 = value * (pace + final_trip)
+    score = score * race / 100
+    score = score * bank / 100
+
+    // Favor keeping an existing route when its alternatives are close.
+    if staying == 1 {
+        score = score + score * (5 + race / 20) / 100
+    }
+
+    boost * 1000000 + clamp(score, 1, 999999)
+}

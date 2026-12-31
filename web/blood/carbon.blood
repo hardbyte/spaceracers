@@ -1,0 +1,212 @@
+namespace captain
+
+fn max2(a: i32, b: i32) -> i32 {
+    if a > b { a } else { b }
+}
+
+fn min2(a: i32, b: i32) -> i32 {
+    if a < b { a } else { b }
+}
+
+fn clamp(x: i32, lo: i32, hi: i32) -> i32 {
+    if x < lo {
+        lo
+    } else {
+        if x > hi { hi } else { x }
+    }
+}
+
+fn boost_time_saved(eta: i32, energy: i32) -> i32 {
+    let b_energy: i32 = (energy * 10) / 34
+    let b_dist: i32 = (eta * 74) / 98
+    let b: i32 = min2(b_energy, b_dist)
+    (b * 21) / 74
+}
+
+fn should_boost(value: i32, eta_c: i32, back: i32, ready: i32, rival: i32, energy: i32, remaining: i32, traffic: i32) -> i32 {
+    if energy <= 5 {
+        return 0
+    }
+    if eta_c <= ready + 1 {
+        return 0
+    }
+    if rival <= eta_c + 24 {
+        return 1
+    }
+    if (traffic > 0) && (rival <= eta_c + 34) {
+        return 1
+    }
+    if eta_c + back + 32 >= remaining {
+        return 1
+    }
+    if (value >= 4) && (energy >= 18) {
+        return 1
+    }
+    if (value == 3) && (energy >= 35) {
+        return 1
+    }
+    if energy >= 55 {
+        return 1
+    }
+    if energy + (back * 14) / 10 >= 90 {
+        return 1
+    }
+    0
+}
+
+fn bank_prob(remaining: i32, total_t: i32) -> i32 {
+    if total_t > remaining + 5 {
+        return 0
+    }
+    if remaining >= total_t + 16 {
+        return 100
+    }
+    if remaining >= total_t {
+        let margin: i32 = remaining - total_t
+        return 52 + margin * 3
+    }
+    let over: i32 = total_t - remaining
+    (6 - over) * 8
+}
+
+fn win_prob(value: i32, eta_eff: i32, ready: i32, rival: i32, traffic: i32) -> i32 {
+    if rival >= 9000 {
+        return 100
+    }
+    let rival_eta: i32 = if traffic > 0 { max2(0, rival - 3) } else { rival + 2 }
+    let our_pick: i32 = max2(eta_eff, ready)
+    let rival_pick: i32 = max2(rival_eta, ready)
+    let diff: i32 = rival_pick - our_pick
+    let raw_diff: i32 = rival_eta - eta_eff
+
+    if traffic > 0 {
+        let crowd_pen: i32 = if traffic >= 2 { 10 } else { 0 }
+        if diff >= 18 {
+            return 96
+        }
+        if diff >= 10 {
+            return 87 - crowd_pen / 2
+        }
+        if diff >= 4 {
+            return 74 - crowd_pen
+        }
+        if diff >= 1 {
+            return 61 - crowd_pen
+        }
+        if diff == 0 {
+            let tie_base: i32 = if traffic >= 2 { 33 } else { 49 }
+            let tie_adj: i32 = clamp(raw_diff / 2, 0 - 10, 10)
+            return clamp(tie_base + tie_adj, 15, 70)
+        }
+        if diff >= 0 - 4 {
+            return max2(12, 34 - crowd_pen)
+        }
+        if diff >= 0 - 10 {
+            return 16
+        }
+        if diff >= 0 - 18 {
+            return 7
+        }
+        return 2
+    }
+
+    let lure_pen: i32 = if value >= 4 {
+        12
+    } else {
+        if value == 3 { 5 } else { 0 }
+    }
+    if diff >= 12 {
+        return 98
+    }
+    if diff >= 4 {
+        return 91
+    }
+    if diff >= 0 {
+        return 78 - lure_pen / 2
+    }
+    if diff >= 0 - 6 {
+        return 60 - lure_pen
+    }
+    if diff >= 0 - 14 {
+        return 40 - lure_pen
+    }
+    max2(8, 22 - lure_pen)
+}
+
+@export("bid")
+pub fn bid(ship: i32, signal: i32, value: i32, eta: i32, back: i32, ready: i32, rival: i32, energy: i32, remaining: i32, staying: i32, traffic: i32) -> i32 {
+    if remaining <= 0 {
+        return 0
+    }
+
+    let v: i32 = clamp(value, 1, 5)
+    let c_eta: i32 = clamp(eta, 0, 20000)
+    let c_back: i32 = clamp(back, 0, 20000)
+    let c_ready: i32 = clamp(ready, 0, 20000)
+    let c_rival: i32 = clamp(rival, 0, 20000)
+    let c_energy: i32 = clamp(energy, 0, 100)
+    let c_rem: i32 = clamp(remaining, 1, 100000)
+    let c_traffic: i32 = max2(0, traffic)
+
+    let turn_pen: i32 = if staying == 1 { 0 } else { 2 }
+    let eta_cruise: i32 = c_eta + turn_pen
+    let use_boost: i32 = should_boost(v, eta_cruise, c_back, c_ready, c_rival, c_energy, c_rem, c_traffic)
+    let saved: i32 = if use_boost == 1 { boost_time_saved(c_eta, c_energy) } else { 0 }
+    let eta_eff: i32 = max2(0, eta_cruise - saved)
+
+    let our_pick: i32 = max2(eta_eff, c_ready)
+    let win_t: i32 = max2(1, our_pick + c_back)
+    let p_bank: i32 = bank_prob(c_rem, win_t)
+    if p_bank <= 0 {
+        return 0
+    }
+
+    let p_win: i32 = win_prob(v, eta_eff, c_ready, c_rival, c_traffic)
+
+    // Expected salvage scaled to 40000 units per point
+    let base_v: i32 = v * 40000
+    let e_val: i32 = (((base_v * p_win) / 100) * p_bank) / 100
+
+    // Discount premature camping on long-cooldown cores
+    let wait: i32 = max2(0, c_ready - eta_eff)
+    let wait_excess: i32 = max2(0, wait - 8)
+    let e_wait: i32 = (e_val * 120) / (120 + wait_excess)
+
+    // Prefer securing high-value cores earlier to start their 14s recharge
+    let e_urg: i32 = (e_wait * 400) / (400 + our_pick)
+
+    // Expected ship busy time accounting for early diversion if beaten
+    let exp_t: i32 = if c_rival >= 9000 {
+        win_t
+    } else {
+        let rival_eta: i32 = if c_traffic > 0 { max2(0, c_rival - 3) } else { c_rival + 2 }
+        let rival_pick: i32 = max2(rival_eta, c_ready)
+        let raw_lose: i32 = max2(10, min2(our_pick, rival_pick))
+        let lose_t: i32 = min2(win_t, raw_lose + raw_lose / 2 + 5)
+        max2(1, (p_win * win_t + (100 - p_win) * lose_t) / 100)
+    }
+
+    // Renewal-reward valuation over remaining horizon
+    let h: i32 = min2(c_rem, 120)
+    let rate: i32 = 1040
+    let mut_score: i32 = if exp_t <= h {
+        let fut: i32 = rate * (h - exp_t)
+        let fut_cap: i32 = e_urg * 3
+        e_urg + min2(fut, fut_cap)
+    } else {
+        (e_urg * h) / exp_t
+    }
+
+    let raw_score: i32 = if staying == 1 {
+        mut_score + (mut_score * 5) / 100 + min2(mut_score / 4, 600)
+    } else {
+        mut_score
+    }
+
+    let final_score: i32 = clamp(raw_score, 1, 999999)
+    if use_boost == 1 {
+        final_score + 1000000
+    } else {
+        final_score
+    }
+}

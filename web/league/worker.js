@@ -1,5 +1,5 @@
 import init from '../pkg/engine.js'
-import { captains } from '../arena/captains.js'
+import { practiceCaptain } from '../arena/captains.js'
 import { playRound, replaySalvage } from '../arena/competition.js'
 import { selectorMatch } from '../arena/selector-match.js'
 import { practiceDuel, replayDuel } from './replays.js'
@@ -8,11 +8,11 @@ async function run(task, input) {
   switch (task) {
     case 'arenaPractice': {
       const { map, ids } = input
-      const crews = ids.map((id) => captains.find((c) => c.id === id))
+      const crews = await Promise.all(ids.map(practiceCaptain))
       return { map, rounds: [0, 1].map((swap) => playRound(map, crews, swap, true)) }
     }
     case 'arenaChoices': {
-      const opponent = captains.find((c) => c.id === input.id)
+      const opponent = await practiceCaptain(input.id)
       const record = await selectorMatch(input.map, opponent)
       return replaySalvage(JSON.stringify(record))
     }

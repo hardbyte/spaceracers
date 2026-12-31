@@ -7,6 +7,8 @@ test('an official moment preserves replay identity, ship slot and camera', () =>
     ['#race/sol/terra/5', 'chase'],
     ['#salvage/astra/sol/3', 'map'],
     ['#motion/sol/terra/2', 'follow'],
+    ['#blood/astra/luna/3', 'map'],
+    ['#blood-motion/astra/luna/3', 'follow'],
     ['#command/1', 'follow'],
   ]) {
     const moment = { tick: 1234, ship: 5, view }
@@ -41,6 +43,14 @@ test('only canonical official replay routes can generate moments', () => {
     '#scrimmage/0',
     '#race/secret/terra/5',
     '#salvage/terra/terra/1',
+    '#blood/sol/sol/1',
+    '#blood/astra/missing/1',
+    '#blood-motion/astra/missing/1',
+    '#blood-motion/astra/astra/1',
+    '#blood-motion/astra/luna/1/extra',
+    '#blood-motion',
+    '#motion/astra/luna/1',
+    '#salvage/astra/luna/1',
     '#race/sol/terra/0?data=private',
     '#command/1/local-data',
     '#command/01',
@@ -50,6 +60,16 @@ test('only canonical official replay routes can generate moments', () => {
   for (const tick of [Infinity, NaN, -0.5, '10', Number.MAX_SAFE_INTEGER + 1]) {
     assert.equal(momentLink(location, '#command/0', { ...moment, tick }), null)
   }
+})
+
+test('motion links preserve the tournament when both events use the same captain IDs', () => {
+  const href = 'https://example.test/league/'
+  const moment = { tick: 240, ship: 3, view: 'follow' }
+  for (const route of ['#motion/astra/sol/2', '#blood-motion/astra/sol/2']) {
+    const link = momentLink(href, route, moment)
+    assert.deepEqual(readMomentHash(new URL(link).hash), { route, moment })
+  }
+  assert.equal(validateMoment('#blood-motion/astra/sol/2', { ...moment, view: 'chase' }, 400, 6), null)
 })
 
 test('invalid fragment values fall back to the replay without applying a moment', () => {

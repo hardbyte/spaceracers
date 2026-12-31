@@ -1,5 +1,11 @@
 # Local team duels
 
+For Season 02, [write a Blood captain](blood.md) and compile it to WebAssembly.
+Run `npm run blood:duel -- my-captain.wasm carbon --map 1 --output duel.json`
+to play both stations against Gemini 4 Carbon. Load the result in
+[Race lab](https://hardbyte.github.io/spaceracers/league/#arena-lab).
+The executable interfaces below also support programs written in other languages.
+
 ## Circuit duels
 
 A duel runs two three-ship teams through a one-lap circuit twice. The teams alternate grid slots and swap sides for the second heat. The runner sums the points from both heats. Finishers earn 10, 6, 4, 3, 2, or 1 points by place. Ships still racing at 180 simulated seconds earn zero.
@@ -120,7 +126,7 @@ The [Fleet choices demo](https://hardbyte.github.io/spaceracers/league/#choices)
 For a local experiment, use Node 24 or newer and build the Wasm engine first. Preview the maximum request count or create the same reference recording without a provider account.
 
 ```sh
-npm run decisions -- --opponent astra --map 1
+npm run decisions -- --opponent blood/carbon --map 1
 npm run decisions -- --opponent astra --map 1 --offline --output output/nearby.json
 ```
 
@@ -134,7 +140,7 @@ The local runner supports [OpenAI Decisions](https://developers.openai.com/api/d
 npm run decisions -- --opponent astra --map 1 --max-calls 180 --output output/luna.json
 ```
 
-- Pick `astra`, `sol` or `terra` for the opponent. Substitute `--map-file arena.json` for a numbered arena to play an editor export. The rival uses its checked-in controller. Only one side calls the API.
+- Use `blood/` followed by a [captain ID](../web/blood/entries.js) for a Blood Cup opponent, such as `blood/opus55` or `blood/neon`. The bare names `astra`, `sol` and `terra` select the Season 01 entries. Substitute `--map-file arena.json` for a numbered arena to play an editor export. The rival uses its checked-in controller. Only one side calls the API.
 - Both fleets observe the same pre-move state. Each second the [navigator](../web/arena/choices.js) proposes up to four complete plans. It favours nearby, valuable or contested signals, or continuing an existing approach. Loaded ships go home. The navigator removes duplicate sets of orders.
 - A single remaining plan runs automatically. Otherwise the [runner](../scripts/decisions-api.mjs) sends one `choice` question containing all remaining plans to `POST /v1/decisions`. The input contains public numeric arena geometry, obstacle motion, the clock, both fleets and scores. The map title stays in your recording, outside the API request. The simulation pauses during each request and swaps starting stations for round two.
 - Two 90-second rounds have 180 opportunities to call the API. A 60-second custom map has 120. The actual request count depends on the orders and encounters. The runner stops at the specified budget, on an invalid answer, on a refusal, on an HTTP error or after a 30-second request timeout. It has no automatic retries.

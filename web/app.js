@@ -502,9 +502,10 @@ function solo(track, mode, count, exit) {
   launch()
 }
 
-function salvage() {
+function salvage(id) {
   arenaPicker({
     root,
+    initialCaptain: typeof id === 'string' ? 'blood/' + id : undefined,
     show,
     header,
     exit: home,
@@ -606,6 +607,7 @@ try {
     history.replaceState(null, '', url)
     online(invite.toUpperCase())
   } else if (location.hash === '#salvage') salvage()
+  else if (/^#salvage\/[a-z0-9-]+$/.test(location.hash)) salvage(location.hash.split('/')[1])
   else if (location.hash === '#multiplayer') online()
 } catch (err) {
   console.error(err)

@@ -8,14 +8,17 @@ import { replaySalvage } from '../web/arena/competition.js'
 import { arenas } from '../web/arena/maps.js'
 import { modelID } from '../web/arena/selector.js'
 import { selectorMatch } from '../web/arena/selector-match.js'
+import { entries } from '../web/blood/entries.js'
+import { captain } from '../web/blood/runtime.js'
 import { initEngine } from './duel.mjs'
 import { readEditorLayout } from './editor-layout.mjs'
 import { decide, decisionRequest } from './decisions-api.mjs'
 
-const usage = `Usage: node scripts/decisions.mjs [--map 1-4 | --map-file arena.json] [--opponent astra|sol|terra]
+const usage = `Usage: node scripts/decisions.mjs [--map 1-4 | --map-file arena.json] [--opponent astra|sol|terra|blood/ID]
        [--offline --output replay.json | --max-calls N --output replay.json [--resume]]
 
 Default: preview the maximum request count without calling a model.
+Blood Cup opponents: ${entries.map((t) => 'blood/' + t.id).join(', ')}
 --offline runs the nearby reference pilot with no API calls.
 Live selection uses OPENAI_API_KEY and the separately billed OpenAI Decisions API.
 The --max-calls limit applies to new requests in this invocation across both rounds.
@@ -39,8 +42,13 @@ export async function runDecisions(
     },
   })
   if (v.help) return log(usage)
-  const rival = captains.find((c) => c.id === v.opponent)
-  if (!rival) throw Error('Choose astra, sol or terra as the opposing captain.')
+  let rival = captains.find((c) => c.id === v.opponent)
+  const entry = entries.find((c) => 'blood/' + c.id === v.opponent)
+  if (entry) {
+    const wasm = await readFile(new URL('../web/blood/' + entry.id + '.wasm', import.meta.url))
+    rival = { ...captain(wasm), id: v.opponent, label: entry.label + ' · Blood' }
+  }
+  if (!rival) throw Error('Choose a Season 01 or Blood Cup captain. Use --help to list the opponents.')
   if (v.map !== undefined && v['map-file'] !== undefined) throw Error('Use either --map or --map-file.')
   const { validateArena } = await initEngine()
   const map =

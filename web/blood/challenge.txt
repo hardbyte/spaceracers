@@ -1,0 +1,59 @@
+Enter a fleet in the Space Racers Salvage Cup. Design a deterministic captain
+that earns the most banked salvage. Return only one complete Anomaly Blood
+(v0.0.24) source file as plain text. No Markdown, prose, model identity, or
+tools. You get one submission. It must work on either side of any valid arena
+with 3–30 signals. The host supplies the package and compiles to WebAssembly.
+
+Your file starts with `namespace captain` and includes this exact export:
+
+@export("bid")
+pub fn bid(ship: i32, signal: i32, value: i32, eta: i32, back: i32, ready: i32, rival: i32, energy: i32, remaining: i32, staying: i32, traffic: i32) -> i32 {
+    // Implement your policy here.
+    0
+}
+
+Both fleets see the same pre-move state once per simulated second. For each
+empty friendly ship and each signal, the host calls your function with:
+
+- ship: your ship's index, 0 through 2.
+- signal: the zero-based signal index.
+- value: the core's score, 1 through 5.
+- eta: estimated travel time from this ship to the signal.
+- back: estimated travel time from the signal to your station.
+- ready: time until the core recharges, 0 if available now.
+- rival: estimated arrival time of the nearest empty rival at this signal, or
+  9999 if there are no empty rivals.
+- energy: this ship's available boost charge, 0 through 100.
+- remaining: time until the round ends.
+- staying: 1 if this ship already targets the signal, 0 otherwise.
+- traffic: number of empty rival ships already targeting this signal.
+
+All time inputs are integer tenths of a second. The estimates can differ from
+actual flight times. Pickup can happen no earlier than both ETA and readiness.
+Each empty ship gets a distinct signal or a home order. The host jointly
+maximizes the sum of the three bids, with home worth zero. A zero bid makes the
+signal ineligible. Return a score of 1 through 999999 to claim a signal. Add
+1000000 to a positive score to permit boost on that order. The boost flag is
+removed before bids are compared. Loaded ships head home under host control.
+
+An empty ship picks up a core within 150 m of any live signal and holds one
+core. A pickup starts a 14-second recharge. Bringing the core within 360 m of
+your station banks its value. Unbanked cargo at the time limit scores nothing.
+Ships can collide and moving walls can delay them. The built-in navigator flies
+the route and spends boost when useful and available. Cruise speed is up to
+740 m/s and boost speed is up to 980 m/s. Boost drains up to 34% charge per
+second and coasting or cruising replenishes 17% per second.
+
+Use pure, bounded computation on the supplied integers. Helper functions in
+the same file are fine. No main, imports, services, other exports, state,
+allocation, randomness, or I/O. Keep the submission readable.
+
+Blood syntax for this task:
+- Functions use `fn helper(x: i32, y: i32) -> i32 { x + y }`. The final
+  expression is returned. Use `return 0` for an early exit.
+- Omit semicolons. Declare a variable with `let score: i32 = 0`. A `let`
+  variable can be reassigned with `score = score + 1`.
+- Use braces for if and else. `let t: i32 = if eta > ready { eta } else { ready }`
+  picks the larger integer. Use `&&`, `||`, `!` and standard comparisons.
+- Use integer arithmetic (`+`, `-`, `*`, `/`). Keep intermediate values in
+  range and denominators positive. Use only `//` comments.

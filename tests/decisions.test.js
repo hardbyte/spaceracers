@@ -161,6 +161,20 @@ test('mocked API match resumes after an exact request cap and replays both stati
   assert.throws(() => replaySalvage(JSON.stringify(tampered)), /sum to one/)
 })
 
+test('the reference selector can play both sides against a compiled Blood captain', async (t) => {
+  const path = await scratch(t)
+  const config = { log: () => {}, post: () => assert.fail('Offline play contacted a provider') }
+  await assert.rejects(runDecisions(['--opponent', 'blood/../sol'], config), /choose a season/i)
+  const record = await runDecisions(['--opponent', 'blood/carbon', '--offline', '--output', path], config)
+  assert.deepEqual(record.teams, ['Offline reference', 'Gemini 4 Carbon · Blood'])
+  const replay = replaySalvage(await readFile(path, 'utf8'))
+  assert.deepEqual(
+    replay.rounds.map((r) => r.swap),
+    [0, 1],
+  )
+  for (const r of replay.rounds) assert.ok(r.scores[1 - r.swap] > 0)
+})
+
 test('invalid responses and refusals stop the run without fabricated fallback choices', async () => {
   const valid = mockAnswer(options)
   for (const [overrides, pattern] of [

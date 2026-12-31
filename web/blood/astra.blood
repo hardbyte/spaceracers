@@ -1,0 +1,108 @@
+namespace captain
+
+fn smaller(a: i32, b: i32) -> i32 {
+    if a < b { a } else { b }
+}
+
+fn larger(a: i32, b: i32) -> i32 {
+    if a > b { a } else { b }
+}
+
+@export("bid")
+pub fn bid(ship: i32, signal: i32, value: i32, eta: i32, back: i32, ready: i32, rival: i32, energy: i32, remaining: i32, staying: i32, traffic: i32) -> i32 {
+    if remaining <= 0 {
+        return 0
+    }
+
+    // Estimate the outbound time saved by spending available charge.
+    let saving: i32 = smaller(eta / 5, (energy + 7) / 14)
+    let arrival: i32 = eta - saving
+    let pickup: i32 = larger(arrival, ready)
+    let wait: i32 = larger(0, ready - arrival)
+    let trip: i32 = pickup + back
+
+    // Allow for pickup and banking radii and a faster return flight.
+    let allowance: i32 = 7 + smaller(6, back / 6)
+    if trip > remaining + allowance {
+        return 0
+    }
+
+    // Favor sustained delivery rate, with a premium for valuable cores.
+    let cost: i32 = trip + 16 + wait / 5
+    let reward: i32 = value * (16 + value)
+    let score: i32 = reward * 90000 / cost
+
+    // Near the finish, the value of a successful final delivery dominates.
+    if remaining < 115 {
+        let urgency: i32 = 115 - remaining
+        let finalscore: i32 = reward * 90000 / (45 + trip / 3)
+        score = (score * (115 - urgency) + finalscore * urgency) / 115
+    }
+
+    // Estimate the race at the instant the signal can actually be taken.
+    if rival < 9999 {
+        let enemy: i32 = rival - smaller(4, rival / 8)
+        let enemyPickup: i32 = larger(enemy, ready)
+        let margin: i32 = enemyPickup - pickup
+
+        // Arriving first still helps when both fleets must wait.
+        if enemy < ready && arrival < ready {
+            margin = (enemy - arrival) / 3
+        }
+
+        let chance: i32 = 100
+        if traffic > 0 {
+            if margin >= 10 {
+                chance = 113
+            } else {
+                if margin >= 0 {
+                    chance = 68 + margin * 4
+                } else {
+                    chance = larger(7, 65 + margin * 5)
+                }
+            }
+            if traffic > 1 && margin < 6 {
+                chance = chance * 76 / 100
+            }
+        } else {
+            if margin < 0 {
+                let exposure: i32 = smaller(42, 7 + (0 - margin) * 2)
+                chance = 100 - exposure
+                if value >= 4 {
+                    chance = chance - smaller(12, 0 - margin)
+                }
+            } else {
+                if margin < 13 {
+                    chance = 106
+                }
+            }
+        }
+        score = score * chance / 100
+    }
+
+    // Maintain a route through small changes in rival positions and ETA.
+    if staying == 1 {
+        score = score * 114 / 100
+        if eta <= 12 {
+            score = score * 112 / 100
+        }
+    }
+
+    // Discount deliveries that depend on an exceptionally clean flight.
+    let slack: i32 = remaining - trip
+    if slack < 12 {
+        let confidence: i32 = larger(8, 38 + slack * 5)
+        score = score * confidence / 100
+    }
+
+    score = smaller(999999, larger(1, score))
+
+    // Preserve charge when recharge timing would erase the speed gain.
+    if energy > 0 && eta > 2 {
+        if ready <= eta + 2 || (traffic > 0 && rival <= eta + 10) {
+            return 1000000 + score
+        }
+    }
+
+    score
+}

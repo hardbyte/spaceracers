@@ -12,6 +12,7 @@ import { resolve } from 'node:path'
 import { createInterface } from 'node:readline'
 import { setTimeout as delay } from 'node:timers/promises'
 import { fileURLToPath, pathToFileURL } from 'node:url'
+import { entries } from '../web/blood/entries.js'
 import { holdControl, launchBrowser, mobileOptions } from './browser-support.mjs'
 
 const repo = fileURLToPath(new URL('..', import.meta.url))
@@ -156,6 +157,73 @@ async function solo(browser, url, issues) {
     assert.match(await page.locator('[data-ae-dirty]').textContent(), /UNSAVED/)
     console.log('✓ Testing a draft returns to the editor with its unsaved name and round duration.')
   } finally {
+    await context.close()
+  }
+}
+
+export async function bloodSolo(browser, url, issues) {
+  const context = await browser.newContext({ reducedMotion: 'reduce' })
+  const { promise: release, resolve: unblock } = Promise.withResolvers()
+  try {
+    const page = await load(context, url, 'Blood solo', issues)
+    await salvage(page)
+    const select = page.getByRole('combobox', { name: 'Rival captain' })
+    const options = await select
+      .locator('optgroup[label="Blood Cup"] option')
+      .evaluateAll((options) => options.map(({ value }) => value))
+    assert.deepEqual(
+      options,
+      entries.map(({ id }) => `blood/${id}`),
+    )
+    assert.equal(await select.inputValue(), 'auto')
+
+    const launch = button(page, 'Launch squad')
+    await page.route('**/blood/astra.wasm', (route) => route.fulfill({ body: 'invalid Wasm' }))
+    await select.selectOption('blood/astra')
+    await launch.click()
+    await page.getByRole('status').filter({ hasText: 'Could not load the Blood Cup captain' }).waitFor()
+    assert.ok(await launch.isEnabled(), 'A failed load can be retried')
+    await page.unroute('**/blood/astra.wasm')
+
+    await page.route('**/blood/terra.wasm', async (route) => {
+      await release
+      await route.continue()
+    })
+    const request = page.waitForRequest('**/blood/terra.wasm')
+    await select.selectOption('blood/terra')
+    await launch.click()
+    await request
+    await page.getByRole('status').filter({ hasText: 'Loading Blood Cup captain' }).waitFor()
+    assert.ok(await launch.isDisabled(), 'A pending launch cannot be submitted twice')
+    await button(page, 'Back').click()
+    const loaded = page.waitForResponse('**/blood/terra.wasm')
+    unblock()
+    assert.equal(await (await loaded).finished(), null)
+    await page.evaluate(
+      () => new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve))),
+    )
+    assert.equal(await page.locator('body').getAttribute('data-screen'), 'home')
+
+    await salvage(page)
+    await select.selectOption('blood/astra')
+    const official = page.waitForResponse('**/blood/astra.wasm')
+    await launch.click()
+    assert.ok((await official).ok(), 'The game fetched the official Wasm entry')
+    await screen(page, 'race')
+    await page.waitForFunction(() => document.querySelector('#arena-clock')?.textContent === '1:29')
+    await button(page, 'Game menu').click()
+    await button(page, 'Restart round').click()
+    await page.waitForFunction(() => document.querySelector('#arena-clock')?.textContent === '1:29')
+    await button(page, 'Game menu').click()
+    await button(page, 'Salvage setup').click()
+    assert.equal(await select.inputValue(), 'blood/astra')
+    await page.goto(new URL('#salvage/sol', url).href)
+    await page.reload()
+    await screen(page, 'salvage')
+    assert.equal(await select.inputValue(), 'blood/sol')
+    console.log('✓ Blood Cup opponents load on launch, recover from errors, and survive a restart.')
+  } finally {
+    unblock()
     await context.close()
   }
 }
@@ -309,6 +377,7 @@ async function touch(browser, url, issues) {
 export async function arenaPlay(browser, url) {
   const issues = []
   await solo(browser, url, issues)
+  await bloodSolo(browser, url, issues)
   await multiplayer(browser, url, issues)
   await touch(browser, url, issues)
   assert.deepEqual(issues, [], 'Browser errors during Salvage gameplay')

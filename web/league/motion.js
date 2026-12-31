@@ -2,40 +2,57 @@ import { escapeHTML as esc, icon, time } from '../ui.js'
 import { ArenaView } from '../arena/render.js'
 import { replayRound } from '../arena/competition.js'
 import { freezeArena } from '../arena/frozen.js'
+import { entries } from '../blood/entries.js'
+import { replayBids, verifyEvent } from '../blood/event.js'
+import { loadCaptain } from '../blood/runtime.js'
 import { replayShips, sampleArena } from './arena-viewer.js'
 import { bindMomentCopy, momentButton, momentFallback, validateMoment } from './moment.js'
 import { compareMotion, distance, orderDifference } from './motion-stats.js'
 import { roster } from './roster.js'
 
-const pilot = (id) => roster.find((c) => c.id === id)
-const short = (id) => pilot(id).label.split(' ')[0]
 const option = (value, label, selected) =>
   `<option value="${esc(value)}" ${selected ? 'selected' : ''}>${esc(label)}</option>`
 const metres = (n) => (n >= 1000 ? (n / 1000).toFixed(2) + ' km' : Math.round(n) + ' m')
 
 // Only download the second set of decisions for spectators opening this view.
-let experiment
+const experiments = new WeakMap()
 export function motion(root, data, route, moment) {
+  const blood = data.mode === 'blood'
+  const directory = blood ? '../blood' : '../arena'
+  const overview = blood ? '#blood' : '#cup'
+  const title = blood ? 'Blood Cup' : 'Salvage Cup'
   let stopped = false,
     dispose
   const controller = new AbortController()
   async function open() {
+    let experiment = experiments.get(data)
     if (!experiment) {
-      root.innerHTML = '<div class="boot" role="status">Loading the comparison…</div>'
-      const response = await fetch('../arena/frozen.json', { signal: controller.signal })
+      const response = await fetch(directory + '/frozen.json', { signal: controller.signal })
       if (!response.ok) throw Error('The frozen map recordings are unavailable.')
       const frozen = await response.json()
       if (stopped) return
-      if (JSON.stringify(data.arenas.map(freezeArena)) !== JSON.stringify(frozen.arenas))
+      const fixedMaps = data.arenas.map(freezeArena)
+      if (JSON.stringify(fixedMaps) !== JSON.stringify(frozen.arenas))
         throw Error('The starting positions differ. Refresh the page to load the latest recordings.')
+      if (blood) {
+        verifyEvent(data)
+        verifyEvent(frozen, fixedMaps)
+      }
       experiment = { ...compareMotion(data, frozen), frozen }
+      experiments.set(data, experiment)
     }
     const pair = experiment.pairs.find((p) => p.route === route) ?? experiment.featured
-    dispose = show(root, data, experiment, pair, moment)
+    const pilot = (id) => (blood ? entries : roster).find((c) => c.id === id)
+    const teams = blood ? await Promise.all(pair.teams.map(loadCaptain)) : pair.teams.map(pilot)
+    if (stopped) return
+    const short = (id) => pilot(id).short ?? pilot(id).label.split(' ')[0]
+    const edition = { blood, directory, overview, title, pilot, short }
+    dispose = show(root, data, experiment, pair, teams, edition, pair.route === route ? moment : null)
   }
+  root.innerHTML = '<div class="boot" role="status">Loading the comparison…</div>'
   open().catch((error) => {
     if (stopped) return
-    root.innerHTML = `<div class="copy-page"><h2>Comparison unavailable</h2><p>${esc(error.message)}</p><a href="#cup" class="btn">Salvage Cup</a></div>`
+    root.innerHTML = `<div class="copy-page"><h2>Comparison unavailable</h2><p>${esc(error.message)}</p><a href="${overview}" class="btn">${title}</a></div>`
   })
   return () => {
     stopped = true
@@ -44,18 +61,19 @@ export function motion(root, data, route, moment) {
   }
 }
 
-function comparisons(pairs, arenas, active) {
+function comparisons(pairs, arenas, active, { blood, pilot, short }) {
   function score(ids, [a, b]) {
     const winner = a === b ? null : pilot(ids[Number(a < b)])
     return `<b style="color:${winner?.color ?? 'var(--cream)'}">${a}–${b}</b>`
   }
-  return `<section class="motion-catalog">
-    <h2>Compare every round</h2>
+  const shownPairs = blood ? pairs.filter((pair) => pair.teams === active.teams) : pairs
+  return `<section class="motion-catalog${blood ? ' motion-catalog-single' : ''}">
+    <h2>${blood ? 'Rounds in this matchup' : 'Compare every round'}</h2>
     <p>Choose a round to watch both runs. The winner’s colour marks each score. Draws are white.</p>
-    <div class="motion-grid">${pairs
+    <div class="motion-grid">${shownPairs
       .filter((pair) => pair.index === 0)
       .map(({ teams }) => {
-        const matches = pairs.filter((p) => p.teams === teams)
+        const matches = shownPairs.filter((p) => p.teams === teams)
         const totals = [0, 1].map((i) => [0, 1].map((j) => matches.reduce((v, p) => v + p.scores[i][j], 0)))
         return `<div class="board">
         <h3>${teams.map((id) => `<span style="color:${pilot(id).color}">${esc(short(id))}</span>`).join(' vs ')}</h3>
@@ -64,7 +82,7 @@ function comparisons(pairs, arenas, active) {
           .map(
             (
               p,
-            ) => `<a class="motion-row" href="${p.route}" ${active === p.route ? 'aria-current="page"' : ''}>
+            ) => `<a class="motion-row" href="${p.route}" ${active.route === p.route ? 'aria-current="page"' : ''}>
           <span>${esc(arenas[p.arena].name)}</span><small>R${p.swap + 1}</small>
           ${p.scores.map((s) => score(teams, s)).join('')}${icon('play')}</a>`,
           )
@@ -76,9 +94,16 @@ function comparisons(pairs, arenas, active) {
   </section>`
 }
 
-function summary({ totals, pairs, flips, ties, featured }, arenas, route) {
+function summary({ totals, pairs, flips, ties, featured }, arenas, pair, edition) {
+  const { blood, directory, pilot, title } = edition
   const rows = Array.from(totals).sort((a, b) => b[1][0] - a[1][0])
   const change = rows.reduce((n, [, [moving, fixed]]) => n + fixed - moving, 0)
+  const rank = (score, run) => 1 + rows.filter(([, points]) => points[run] > score).length
+  const rankChange = (a, b) => {
+    const start = rank(a, 0)
+    const end = rank(b, 1)
+    return `<small class="motion-ranks" aria-label="Ranked ${start} moving, ${end} frozen">#${start} → #${end}</small>`
+  }
   return `<section class="motion-summary">
     <div><div class="kicker">All ${pairs.length} paired rounds</div>
       <h2>Different winners in ${flips} rounds</h2>
@@ -87,31 +112,37 @@ function summary({ totals, pairs, flips, ties, featured }, arenas, route) {
     </div>
     <div class="board"><table aria-label="Points with and without motion">
       <thead><tr><th scope="col">Captain</th><th scope="col">Moving</th><th scope="col">Frozen</th><th scope="col">Change</th></tr></thead>
-      <tbody>${rows.map(([id, [a, b]]) => `<tr><th scope="row" style="color:${pilot(id).color}">${esc(pilot(id).label)}</th><td>${a}</td><td>${b}</td><td>${b > a ? '+' : ''}${b - a}</td></tr>`).join('')}</tbody>
-    </table><p>Change shows points gained or lost after freezing the map.</p></div>
+      <tbody>${rows.map(([id, [a, b]]) => `<tr><th scope="row" style="color:${pilot(id).color}">${esc(pilot(id).label)} ${rankChange(a, b)}</th><td>${a}</td><td>${b}</td><td>${b > a ? '+' : ''}${b - a}</td></tr>`).join('')}</tbody>
+    </table><p>Arrows show each captain’s rank before and after freezing the obstacles. Change is the difference in banked points.</p></div>
   </section>
-  ${comparisons(pairs, arenas, route)}
+  ${comparisons(pairs, arenas, pair, edition)}
   <section class="motion-method">
     <h3>How the comparison works</h3>
-    <p>Each captain played every opponent twice per arena, once from each station. The second tournament used the same three programs, ships, cores and clocks. Each obstacle stayed at its exact starting position. The captains chose fresh orders every second using the new state.</p>
-    <p>Only the moving rounds count toward the Cup. These results describe one submitted program per model across four arenas.</p>
-    <div class="cup-links"><a href="../arena/results.json" download>Moving rounds ${icon('download')}</a><a href="../arena/frozen.json" download>Frozen rounds ${icon('download')}</a><a href="#format">Rules ${icon('arrow')}</a></div>
+    <p>Each captain played every opponent twice per arena, once from each station. The second tournament used the same programs, ships, cores and clocks. Each obstacle stayed at its exact starting position. The captains chose fresh orders every second using the new state.</p>
+    <p>Only the moving rounds count toward the ${title}. These results describe one submitted program per model across ${arenas.length} arenas.</p>
+    <div class="cup-links"><a href="${directory}/results.json" download>Moving rounds ${icon('download')}</a><a href="${directory}/frozen.json" download>Frozen rounds ${icon('download')}</a><a href="${blood ? directory + '/challenge.txt' : '#format'}">Rules ${icon('arrow')}</a></div>
   </section>`
 }
 
-function show(root, data, experiment, pair, moment) {
+function show(root, data, experiment, pair, teams, edition, moment) {
   const { arena, swap, route } = pair
+  const { routePrefix } = experiment
+  const { blood, overview, title, short } = edition
   const maps = [data.arenas[arena], experiment.frozen.arenas[arena]]
-  const teams = pair.teams.map(pilot)
-  const rounds = pair.rounds.map((r, i) => replayRound(maps[i], r, swap))
-  const ships = replayShips(teams, swap)
+  const rounds = pair.rounds.map((r, i) =>
+    blood ? replayBids(r, teams, maps[i]) : replayRound(maps[i], r, swap),
+  )
+  const ships = replayShips(
+    teams.map((team) => ({ ...team, label: short(team.id) })),
+    swap,
+  )
   const palette = [teams[swap].color, teams[1 - swap].color]
   const limit = maps[0].seconds * 60
   const start = validateMoment(route, moment, limit, ships.length)
   const reduced = matchMedia('(prefers-reduced-motion:reduce)').matches
   const $ = (s) => root.querySelector(s)
   const fields = pair.teams.join('/')
-  root.innerHTML = `<a class="back-link" href="#cup">${icon('back')} Salvage Cup</a>
+  root.innerHTML = `<a class="back-link" href="${overview}">${icon('back')} ${title}</a>
   <div class="motion-intro">
     <h1>Moving <em>vs</em> frozen</h1>
     <p>One clock, two runs. See how each fleet changes its orders when the obstacles stop moving.</p>
@@ -120,7 +151,7 @@ function show(root, data, experiment, pair, moment) {
     <div class="motion-filter">
       <select aria-label="Matchup" id="duo">${data.matches.map((m) => option(m.teams.join('/'), m.teams.map(short).join(' vs '), m.teams.join('/') === fields)).join('')}</select>
       <select aria-label="Arena" id="arena">${data.arenas.map((a, i) => option(i, a.name, i === arena)).join('')}</select>
-      <div class="heat-links">${[0, 1].map((i) => `<a href="#motion/${fields}/${2 * arena + i}" class="${swap === i ? 'chosen' : ''}">Round ${i + 1}</a>`).join('')}</div>
+      <div class="heat-links">${[0, 1].map((i) => `<a href="${routePrefix}/${fields}/${2 * arena + i}" class="${swap === i ? 'chosen' : ''}">Round ${i + 1}</a>`).join('')}</div>
       <div class="switch">${momentButton}</div>
     </div>
     ${momentFallback}
@@ -153,9 +184,9 @@ function show(root, data, experiment, pair, moment) {
     </div>
   </section>
   <div class="motion-result">${pair.flipped ? 'The winner changed. ' : pair.tieChanged ? 'One run ended in a draw. ' : ''}Final scores for ${esc(pair.teams.map(short).join(' vs '))} · ${pair.scores[0].join('–')} moving · ${pair.scores[1].join('–')} frozen
-    <a href="${route.replace('#motion/', '#salvage/')}">Full Cup replay ${icon('arrow')}</a>
+    <a href="${blood ? '#blood/' : '#salvage/'}${fields}/${pair.index}">Full Cup replay ${icon('arrow')}</a>
   </div>
-  ${summary(experiment, data.arenas, route)}`
+  ${summary(experiment, data.arenas, pair, edition)}`
 
   for (const link of root.querySelectorAll('a[href="' + route + '"]'))
     link.onclick = () => {
@@ -164,7 +195,7 @@ function show(root, data, experiment, pair, moment) {
     }
 
   function changeMatch() {
-    location.hash = 'motion/' + $('#duo').value + '/' + (2 * Number($('#arena').value) + swap)
+    location.hash = routePrefix + '/' + $('#duo').value + '/' + (2 * Number($('#arena').value) + swap)
   }
   $('#duo').onchange = $('#arena').onchange = changeMatch
   const views = rounds.map((round, i) => {

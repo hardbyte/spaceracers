@@ -1,7 +1,9 @@
 import { icon, toast } from '../ui.js'
 import { roster } from './roster.js'
+import { entries } from '../blood/entries.js'
 
 const teams = new Set(roster.map((team) => team.id))
+const entrants = new Set(entries.map((team) => team.id))
 const isIndex = (value) => Number.isSafeInteger(value) && value >= 0
 const readIndex = (text) => (/^(0|[1-9]\d*)$/.test(text) && isIndex(Number(text)) ? Number(text) : null)
 
@@ -9,10 +11,12 @@ function isReplayRoute(route) {
   if (typeof route !== 'string') return false
   const [page, a, b, round, ...extra] = route.split('/')
   if (page === '#command') return b === undefined && readIndex(a) !== null
+  const blood = page === '#blood' || page === '#blood-motion'
+  const allowed = blood ? entrants : teams
   return (
-    (page === '#race' || page === '#salvage' || page === '#motion') &&
-    teams.has(a) &&
-    teams.has(b) &&
+    (page === '#race' || page === '#salvage' || page === '#motion' || blood) &&
+    allowed.has(a) &&
+    allowed.has(b) &&
     a !== b &&
     readIndex(round) !== null &&
     extra.length === 0

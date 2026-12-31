@@ -1,0 +1,6 @@
+Package {
+    name: "captain"
+    version: "0.1.0"
+    ffi: Ffi { symbols: ["bid"] }
+    entry: "captain.main"
+}

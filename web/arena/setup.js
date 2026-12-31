@@ -1,6 +1,7 @@
 import { icon, escapeHTML as esc } from '../ui.js'
 import { loadArenas, saveArenas, profile } from '../storage.js'
 import { sky } from '../graphics.js'
+import { entries } from '../blood/entries.js'
 import { arenas } from './maps.js'
 import { plotArena, previewWalls } from './render.js'
 import { captains } from './captains.js'
@@ -53,21 +54,22 @@ export function arenaPicker({
   create,
   host,
   initial,
+  initialCaptain,
   peerMode,
 }) {
   const $ = (s) => root.querySelector(s)
   let selected = initial || arenas[0],
-    opponent = 'auto',
+    opponent = entries.some(({ id }) => `blood/${id}` === initialCaptain) ? initialCaptain : 'auto',
     listed = false
-  function launch(map, back, test = false) {
+  function launch(map, back, test = false, rival = captains.find((c) => c.id === opponent)) {
     show('race', '')
     const session = playArena({
       root,
       map,
       exit: back,
       test,
-      opponent: captains.find((c) => c.id === opponent),
-      restart: () => launch(map, back, test),
+      opponent: rival,
+      restart: () => launch(map, back, test, rival),
     })
     onDispose(session.close)
   }
@@ -120,14 +122,15 @@ export function arenaPicker({
               ? `${peerMode ? '<p class="tip">Invite friends by code. Keep this tab open to host the match. PeerJS connects pilots over WebRTC.</p>' : `<label class="option">List in public rooms<input id="listed" type="checkbox" ${listed ? 'checked' : ''}></label>`}
             <p>Up to six pilots. Players alternate teams as they join. Autopilots fill the remaining slots.</p>`
               : `<label class="field"><span class="eyebrow">Rival captain</span>
-            <select id="captain"><option value="auto">Onboard AI</option>${captains.map((c) => `<option value="${c.id}">${esc(c.label)} · ${esc(c.name)}</option>`).join('')}</select></label>
+            <select id="captain"><option value="auto">Onboard AI</option>${captains.map((c) => `<option value="${c.id}">${esc(c.label)} · ${esc(c.name)}</option>`).join('')}
+              <optgroup label="Blood Cup">${entries.map(({ id, label }) => `<option value="blood/${esc(id)}">${esc(label)} · Blood Cup</option>`).join('')}</optgroup></select></label>
             <p class="tip">Press M or tap the map to send your ship to a target. Steering takes back control.</p>`
           }
           <button class="btn primary" id="salvage-start">${icon(create ? 'globe' : 'play')} ${create ? 'Create room' : 'Launch squad'}</button>
           ${
             create
               ? ''
-              : `<div class="arena-options">
+              : `<p class="tip" id="salvage-launch-status" role="status" hidden></p><div class="arena-options">
             <button class="btn" id="salvage-online">${icon('people')} Host room</button>
             <button class="btn" id="salvage-edit">${icon('edit')} Arena editor</button>
           </div>`
@@ -136,7 +139,18 @@ export function arenaPicker({
       </div>${controls()}</section>`,
       exit,
     )
+    const start = $('#salvage-start')
+    const status = $('#salvage-launch-status')
+    let pending
+    function resetLaunch() {
+      if (!status) return
+      pending = null
+      start.disabled = false
+      status.hidden = true
+      status.textContent = ''
+    }
     function change(i) {
+      resetLaunch()
       index = (i + all.length) % all.length
       selected = all[index]
       $('#field').value = index
@@ -153,13 +167,37 @@ export function arenaPicker({
         $('#listed').onchange = (e) => {
           listed = e.target.checked
         }
-      $('#salvage-start').onclick = () => create(selected, listed)
+      start.onclick = () => create(selected, listed)
     } else {
       $('#captain').value = opponent
       $('#captain').onchange = (e) => {
         opponent = e.target.value
+        resetLaunch()
       }
-      $('#salvage-start').onclick = () => launch(selected, draw)
+      start.onclick = async () => {
+        if (!opponent.startsWith('blood/')) return launch(selected, draw)
+        const id = opponent.slice('blood/'.length)
+        const request = Symbol()
+        pending = request
+        start.disabled = true
+        status.hidden = false
+        status.textContent = 'Loading Blood Cup captain…'
+        const current = () => pending === request && start.isConnected
+        let rival
+        try {
+          const { loadCaptain } = await import('../blood/runtime.js')
+          if (!current()) return
+          rival = await loadCaptain(id)
+        } catch {
+          if (current()) {
+            resetLaunch()
+            status.hidden = false
+            status.textContent = 'Could not load the Blood Cup captain. Try launching again.'
+          }
+          return
+        }
+        if (current()) launch(selected, draw, false, rival)
+      }
       $('#salvage-online').onclick = () => host(selected)
       $('#salvage-edit').onclick = edit
     }
